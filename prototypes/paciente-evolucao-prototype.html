@@ -1,0 +1,2035 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Protótipo UI — Ficha do Paciente e Registro de Evolução (Fisio App)</title>
+  <!--
+    PROTOTYPE (THROWAWAY):
+    Three structurally different UI variants of the Patient Record (Ficha do Paciente)
+    and Clinical Evolution flow (Registro de Evolução), built on the validated
+    "Estúdio Contemporâneo" visual identity & App Shell (Issue #12),
+    switchable via ?variant=A|B|C and ← / → arrow keys.
+
+    Variants:
+      - Variant A ("Timeline-First com Compositor Inline"): Single-column reading flow,
+        sticky compact patient strip, inline Evolução composer pinned directly above
+        the reverse-chronological Prontuário so the last Evolução sits right below your cursor.
+      - Variant B ("Split-Pane Clínico + Gaveta"): Persistent left dossier column
+        (dados, Pacotes, Cobranças, Última Avaliação pinned) + right Prontuário timeline,
+        with a side-drawer (desktop) / bottom-sheet (mobile) composer keeping history visible.
+      - Variant C ("Briefing Entre Atendimentos + Editor Focado"): High-contrast action
+        briefing at top surfacing pending Evolução & financial balance, asymmetric 2/3 + 1/3
+        workspace, and a dedicated split-screen focused editor (Reference left | Textarea right).
+
+    Issue: https://github.com/gustavomrb/fisio-app/issues/8
+  -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* ========================================================================
+       ESTÚDIO CONTEMPORÂNEO — VALIDATED DESIGN TOKENS (Issue #12)
+       ======================================================================== */
+    #app-viewport[data-theme="light"] {
+      --bg: #FAFAFA;
+      --surface: #FFFFFF;
+      --surface-2: #F2F2F3;
+      --border: #E6E6E8;
+      --border-strong: #CECED3;
+      --text: #141416;
+      --text-muted: #66666E;
+      --accent: #18181B;
+      --accent-hover: #2E2E33;
+      --accent-fg: #FFFFFF;
+      --accent-soft: #EDF2F7;
+      --accent-soft-fg: #2B4C6F;
+      --dom-soft: #FBF0E4;
+      --dom-fg: #9A4D0D;
+      --dom-border: #EDD4B8;
+      --warn-soft: #FEF2E4;
+      --warn-fg: #9A4D0D;
+      --warn-border: #F2D3B0;
+      --ok-soft: #E9F5EE;
+      --ok-fg: #18623F;
+      --ok-border: #C3E6D1;
+      --danger-soft: #FDECEC;
+      --danger-fg: #A82424;
+      --hero-bg: #18181B;
+      --hero-fg: #FAFAFA;
+      --hero-muted: rgba(250, 250, 250, 0.68);
+      --hero-border: rgba(255, 255, 255, 0.14);
+      --rail-bg: #141416;
+      --rail-fg: #A1A1AA;
+      --rail-active-bg: #27272A;
+      --rail-active-fg: #FFFFFF;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --font-body: 'DM Sans', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+      --shadow-lg: 0 12px 32px rgba(0,0,0,0.14);
+    }
+
+    #app-viewport[data-theme="dark"] {
+      --bg: #0A0A0C;
+      --surface: #121215;
+      --surface-2: #1B1B20;
+      --border: #232329;
+      --border-strong: #35353E;
+      --text: #F4F4F5;
+      --text-muted: #91919B;
+      --accent: #F4F4F5;
+      --accent-hover: #E4E4E7;
+      --accent-fg: #0E0E11;
+      --accent-soft: rgba(110, 155, 197, 0.16);
+      --accent-soft-fg: #93BCE2;
+      --dom-soft: rgba(226, 153, 75, 0.15);
+      --dom-fg: #EDB271;
+      --dom-border: rgba(226, 153, 75, 0.28);
+      --warn-soft: rgba(226, 153, 75, 0.15);
+      --warn-fg: #EDB271;
+      --warn-border: rgba(226, 153, 75, 0.30);
+      --ok-soft: rgba(74, 193, 134, 0.15);
+      --ok-fg: #75DFA9;
+      --ok-border: rgba(74, 193, 134, 0.28);
+      --danger-soft: rgba(239, 68, 68, 0.16);
+      --danger-fg: #FCA5A5;
+      --hero-bg: #18181F;
+      --hero-fg: #FAFAFA;
+      --hero-muted: rgba(250, 250, 250, 0.66);
+      --hero-border: rgba(255, 255, 255, 0.10);
+      --rail-bg: #0E0E11;
+      --rail-fg: #71717A;
+      --rail-active-bg: #23232A;
+      --rail-active-fg: #FAFAFA;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --font-body: 'DM Sans', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
+      --shadow-lg: 0 16px 40px rgba(0,0,0,0.55);
+    }
+
+    body {
+      font-family: 'DM Sans', system-ui, sans-serif;
+      background: #1C1C20;
+    }
+
+    #app-viewport {
+      font-family: var(--font-body);
+      background: var(--bg);
+      color: var(--text);
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .font-mono-num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .surface-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-radius: var(--radius-sm);
+      font-weight: 500;
+      transition: background-color 120ms ease, opacity 120ms ease;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-weight: 500;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    .btn-secondary:hover { background: var(--surface-2); border-color: var(--border-strong); }
+
+    .btn-ghost {
+      color: var(--text-muted);
+      border-radius: var(--radius-sm);
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+
+    .badge-consultorio {
+      background: var(--accent-soft);
+      color: var(--accent-soft-fg);
+    }
+    .badge-domicilio {
+      background: var(--dom-soft);
+      color: var(--dom-fg);
+      border: 1px solid var(--dom-border);
+    }
+    .badge-warn {
+      background: var(--warn-soft);
+      color: var(--warn-fg);
+      border: 1px solid var(--warn-border);
+    }
+    .badge-ok {
+      background: var(--ok-soft);
+      color: var(--ok-fg);
+      border: 1px solid var(--ok-border);
+    }
+    .badge-neutral {
+      background: var(--surface-2);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .field-input {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      outline: none;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .field-input:focus {
+      border-color: var(--border-strong);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    /* Mobile device frame when previewing Celular */
+    #viewport-shell.mode-mobile {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 20px 16px 88px;
+      min-height: 100vh;
+      background: #141417;
+    }
+    #viewport-shell.mode-mobile #app-viewport {
+      width: 393px;
+      height: 820px;
+      border-radius: 28px;
+      border: 6px solid #2A2A32;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      position: relative;
+    }
+    #viewport-shell.mode-desktop {
+      min-height: 100vh;
+    }
+    #viewport-shell.mode-desktop #app-viewport {
+      width: 100%;
+      min-height: 100vh;
+      padding-bottom: 64px;
+    }
+
+    /* Highlight search matches */
+    mark {
+      background: var(--warn-soft);
+      color: var(--warn-fg);
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport-shell" class="mode-desktop">
+    <div id="app-viewport" data-theme="light"></div>
+  </div>
+
+  <!-- FLOATING PROTOTYPE SWITCHER BAR -->
+  <div id="prototype-switcher" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-950/95 text-zinc-100 border border-zinc-700/80 shadow-2xl backdrop-blur-md text-xs select-none">
+    <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold tracking-wider uppercase text-[10px]">Protótipo #8</span>
+
+    <div class="flex items-center gap-1 border-l border-zinc-800 pl-2">
+      <button id="sw-prev" class="w-6 h-6 flex items-center justify-center rounded-full hover:bg-zinc-800 text-zinc-300 hover:text-white transition" title="Variante anterior (←)">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <span id="sw-label" class="font-medium px-1.5 min-w-[210px] text-center whitespace-nowrap"></span>
+      <button id="sw-next" class="w-6 h-6 flex items-center justify-center rounded-full hover:bg-zinc-800 text-zinc-300 hover:text-white transition" title="Próxima variante (→)">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </div>
+
+    <div class="flex items-center gap-1 border-l border-zinc-800 pl-2">
+      <button id="sw-desktop" class="px-2 py-1 rounded-full text-[11px] font-medium transition">Desktop</button>
+      <button id="sw-mobile" class="px-2 py-1 rounded-full text-[11px] font-medium transition">Celular</button>
+    </div>
+
+    <div class="flex items-center border-l border-zinc-800 pl-2">
+      <button id="sw-theme" class="px-2 py-1 rounded-full text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition" title="Alternar tema Claro/Escuro">Tema</button>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed top-4 right-4 z-[60] hidden px-3.5 py-2.5 rounded-lg bg-zinc-900 text-zinc-50 border border-zinc-700 shadow-xl text-xs font-medium flex items-center gap-2"></div>
+
+  <script>
+    // =========================================================================
+    // SVG ICONS (Lucide-style, 1.75px stroke — zero emojis per Issue #12)
+    // =========================================================================
+    const ICONS = {
+      calendar: `<svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>`,
+      users: `<svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      wallet: `<svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+      settings: `<svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+      sun: `<svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
+      moon: `<svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+      bell: `<svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
+      back: `<svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
+      plus: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`,
+      search: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+      mapPin: `<svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+      phone: `<svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`,
+      edit: `<svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`,
+      trash: `<svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`,
+      check: `<svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+      clock: `<svg class="w-[14px] h-[14px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+      fileText: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>`,
+      package: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
+      alert: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`,
+      chevronDown: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+      chevronUp: `<svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>`,
+      x: `<svg class="w-[16px] h-[16px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+      external: `<svg class="w-[13px] h-[13px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+      undo: `<svg class="w-[13px] h-[13px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>`,
+      building: `<svg class="w-[13px] h-[13px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/></svg>`,
+      home: `<svg class="w-[13px] h-[13px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`
+    };
+
+    // =========================================================================
+    // MOCK DATA (STRICT GLOSSARY.md VOCABULARY)
+    // =========================================================================
+    const INITIAL_PATIENTS = [
+      {
+        id: 'p1',
+        nome: 'Maria Clara Souza',
+        iniciais: 'MC',
+        status: 'ativo',
+        telefone: '(11) 98412-3309',
+        endereco: 'Rua Harmonia, 412, ap. 64 — Vila Madalena, São Paulo',
+        modalidadeHabitual: 'consultório',
+        observacoes: 'Prefere horários no fim da manhã. Alergia leve a fita adesiva comum (usar hipoalergênica).',
+        pacotes: [
+          {
+            id: 'pk1',
+            descricao: 'Pacote 10 Consultas — Reabilitação LCA',
+            total: 10,
+            consumidas: 6,
+            reservadas: 2,
+            status: 'ativo',
+            valor: 1500,
+            contratadoEm: '02/11/2026',
+            cobrancaStatus: 'paga'
+          }
+        ],
+        cobrancas: [
+          { id: 'cb1', descricao: 'Consulta avulsa — 28/11 (Domicílio)', dataRef: '28/11/2026', valor: 220, status: 'pendente', dataPagamento: null },
+          { id: 'cb1b', descricao: 'Consulta avulsa — 15/11 (Consultório)', dataRef: '15/11/2026', valor: 180, status: 'pendente', dataPagamento: null },
+          { id: 'cb2', descricao: 'Pacote 10 Consultas — Reabilitação LCA', dataRef: '02/11/2026', valor: 1500, status: 'paga', dataPagamento: '02/11/2026' },
+          { id: 'cb3', descricao: 'Consulta de avaliação — 26/10 (Consultório)', dataRef: '26/10/2026', valor: 200, status: 'paga', dataPagamento: '26/10/2026' }
+        ],
+        consultas: [
+          { id: 'c10', data: '12/12/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'agendada', pacoteId: 'pk1' },
+          { id: 'c9', data: '10/12/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'agendada', pacoteId: 'pk1' },
+          { id: 'c8', data: '08/12/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'realizada', pacoteId: 'pk1' },
+          { id: 'c7', data: '04/12/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'realizada', pacoteId: 'pk1' },
+          { id: 'c6', data: '01/12/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'falta', pacoteId: 'pk1', abonada: false },
+          { id: 'c5', data: '28/11/2026', hora: '14:00', tipo: 'acompanhamento', modalidade: 'domicílio', status: 'realizada', pacoteId: null },
+          { id: 'c4', data: '24/11/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'realizada', pacoteId: 'pk1' },
+          { id: 'c3', data: '19/11/2026', hora: '10:30', tipo: 'acompanhamento', modalidade: 'consultório', status: 'cancelada', pacoteId: 'pk1' },
+          { id: 'c1', data: '26/10/2026', hora: '09:00', tipo: 'avaliação', modalidade: 'consultório', status: 'realizada', pacoteId: null }
+        ],
+        prontuario: [
+          {
+            id: 'ev7',
+            tipo: 'evolução',
+            consultaId: 'c7',
+            data: '04/12/2026',
+            hora: '10:30',
+            modalidade: 'consultório',
+            texto: 'Paciente chegou sem edema residual em joelho D. Relatou leve fadiga em quadríceps após caminhada de 30 min no dia anterior, sem dor articular.\n\nConduta: mobilização patelar grau II, fortalecimento em cadeia cinética fechada (agachamento isométrico 45° 3x30s, step-down controlado 15cm 3x12), treino proprioceptivo unipodal em superfície instável.\n\nBoa tolerância. Próxima Consulta: iniciar progressão de carga no leg press unilateral e avaliar amplitude final de flexão.',
+            atualizadoEm: '04/12/2026 às 11:22'
+          },
+          {
+            id: 'ev5',
+            tipo: 'evolução',
+            consultaId: 'c5',
+            data: '28/11/2026',
+            hora: '14:00',
+            modalidade: 'domicílio',
+            texto: 'Atendimento em domicílio por dificuldade de deslocamento da paciente nesta data. Amplitude de flexão joelho D atingiu 120° ativa sem compensação.\n\nRealizada liberação miofascial de banda iliotibial, ponte bipodal e unipodal com miniband e orientação de rotina domiciliar de 15 min/dia.',
+            atualizadoEm: '28/11/2026 às 15:10'
+          },
+          {
+            id: 'ev4',
+            tipo: 'evolução',
+            consultaId: 'c4',
+            data: '24/11/2026',
+            hora: '10:30',
+            modalidade: 'consultório',
+            texto: 'Extensão terminal completa (0°) mantida. Marcha sem claudicação perceptível. Iniciado mini-agachamento com apoio leve e ativação de glúteo médio em decúbito lateral.',
+            atualizadoEm: '24/11/2026 às 11:18'
+          },
+          {
+            id: 'av1',
+            tipo: 'avaliação',
+            consultaId: 'c1',
+            data: '26/10/2026',
+            hora: '09:00',
+            modalidade: 'consultório',
+            texto: 'Queixa principal: pós-operatório de reconstrução de LCA joelho direito (6 semanas), limitação de flexão e insegurança ao descer escadas.\n\nAchados: extensão -5°, flexão ativa 95°, edema discreto peripatelar (+/4), hipotrofia visível de quadríceps D (perimetria -2,5 cm a 10 cm da patela). Marcha com apoio parcial preservado.\n\nObjetivos: restaurar extensão completa e flexão >125°, controle de edema, ganho progressivo de força de quadríceps/glúteo médio e retorno seguro às AVDs e corrida leve em 12–16 semanas.\n\nConduta inicial: 2x/semana em consultório, foco em mobilidade articular, ativação quadricipital e controle motor.',
+            atualizadoEm: '26/10/2026 às 10:05'
+          }
+        ]
+      },
+      {
+        id: 'p2',
+        nome: 'João Pedro Mendes',
+        iniciais: 'JP',
+        status: 'ativo',
+        telefone: '(11) 97220-8814',
+        endereco: 'Av. Angélica, 1840, casa 3 — Higienópolis, São Paulo',
+        modalidadeHabitual: 'domicílio',
+        observacoes: 'Portaria exige identificação com RG. Cônjuge (Dona Helena) acompanha os exercícios.',
+        pacotes: [
+          {
+            id: 'pk2',
+            descricao: 'Pacote 8 Consultas — Fisioterapia Geriátrica',
+            total: 8,
+            consumidas: 7,
+            reservadas: 1,
+            status: 'ativo',
+            valor: 1680,
+            contratadoEm: '10/11/2026',
+            cobrancaStatus: 'pendente'
+          }
+        ],
+        cobrancas: [
+          { id: 'cb21', descricao: 'Pacote 8 Consultas — Fisioterapia Geriátrica', dataRef: '10/11/2026', valor: 1680, status: 'pendente', dataPagamento: null }
+        ],
+        consultas: [
+          { id: 'c24', data: '11/12/2026', hora: '15:00', tipo: 'acompanhamento', modalidade: 'domicílio', status: 'agendada', pacoteId: 'pk2' },
+          { id: 'c23', data: '07/12/2026', hora: '15:00', tipo: 'acompanhamento', modalidade: 'domicílio', status: 'realizada', pacoteId: 'pk2' },
+          { id: 'c22', data: '03/12/2026', hora: '15:00', tipo: 'acompanhamento', modalidade: 'domicílio', status: 'realizada', pacoteId: 'pk2' }
+        ],
+        prontuario: [
+          {
+            id: 'ev23',
+            tipo: 'evolução',
+            consultaId: 'c23',
+            data: '07/12/2026',
+            hora: '15:00',
+            modalidade: 'domicílio',
+            texto: 'Paciente disposto, PA 128x78 mmHg antes do início. Realizou treino de sentar e levantar da cadeira sem apoio das mãos (3x10) e marcha no corredor com dupla tarefa cognitiva.\n\nSem episódios de tontura. Lembrar de conversar com a família sobre renovação do pacote na próxima Consulta (restará 0 livre após dia 11/12).',
+            atualizadoEm: '07/12/2026 às 16:04'
+          },
+          {
+            id: 'ev22',
+            tipo: 'evolução',
+            consultaId: 'c22',
+            data: '03/12/2026',
+            hora: '15:00',
+            modalidade: 'domicílio',
+            texto: 'Fortalecimento de membros inferiores com caneleira 1kg e treino de equilíbrio estático em tandem com supervisão próxima. Boa evolução na velocidade de marcha.',
+            atualizadoEm: '03/12/2026 às 16:08'
+          },
+          {
+            id: 'av21',
+            tipo: 'avaliação',
+            consultaId: null,
+            data: '10/11/2026',
+            hora: null,
+            modalidade: 'domicílio',
+            texto: 'Paciente 78 anos, histórico de duas quedas domiciliares nos últimos 6 meses sem fratura. Queixa de fraqueza em pernas e medo de sair sozinho.\n\nTUG: 15,2s. Equilíbrio reduzido em apoio unipodal (<3s bilateral). Objetivo: ganho de força de MMII, segurança em transferências e prevenção de quedas.',
+            atualizadoEm: '10/11/2026 às 16:20'
+          }
+        ]
+      },
+      {
+        id: 'p3',
+        nome: 'Ana Beatriz Lima',
+        iniciais: 'AB',
+        status: 'ativo',
+        telefone: '(11) 99104-5521',
+        endereco: 'Rua Mourato Coelho, 910 — Pinheiros, São Paulo',
+        modalidadeHabitual: 'consultório',
+        observacoes: 'Corredora amadora (meia maratona). Encaminhada pelo Dr. Ricardo (ortopedista).',
+        pacotes: [],
+        cobrancas: [
+          { id: 'cb31', descricao: 'Consulta de avaliação — 08/12 (Consultório)', dataRef: '08/12/2026', valor: 200, status: 'pendente', dataPagamento: null }
+        ],
+        consultas: [
+          { id: 'c31', data: '08/12/2026', hora: '08:30', tipo: 'avaliação', modalidade: 'consultório', status: 'realizada', pacoteId: null }
+        ],
+        prontuario: []
+      }
+    ];
+
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    const VARIANTS = [
+      { id: 'A', name: 'Timeline-First + Inline' },
+      { id: 'B', name: 'Split-Pane + Gaveta' },
+      { id: 'C', name: 'Briefing + Editor Focado' }
+    ];
+
+    function getInitialVariant() {
+      const params = new URLSearchParams(window.location.search);
+      const v = (params.get('variant') || 'A').toUpperCase();
+      return ['A', 'B', 'C'].includes(v) ? v : 'A';
+    }
+
+    const state = {
+      variant: getInitialVariant(),
+      viewport: 'desktop', // 'desktop' | 'mobile'
+      theme: 'light',      // 'light' | 'dark'
+      patients: JSON.parse(JSON.stringify(INITIAL_PATIENTS)),
+      patientId: 'p1',
+      activeTab: 'prontuario', // 'prontuario' | 'consultas' | 'financeiro' | 'cadastro'
+      filterType: 'tudo',      // 'tudo' | 'avaliação' | 'evolução'
+      searchQuery: '',
+      // Composer states
+      composerOpen: false,     // For B (drawer/sheet), C (focused split editor), or manual new entry in A
+      composerMode: 'evolução',// 'evolução' | 'avaliação'
+      composerConsultaId: null,
+      composerDate: '08/12/2026',
+      composerDraft: '',
+      inlineDraft: '',         // For Variant A inline composer
+      editingEntryId: null,
+      editingDraft: '',
+      confirmDeleteId: null,
+      // Expandable references
+      evalExpandedA: false,
+      mobileRefExpanded: true,
+      evalPinnedExpandedB: true,
+      cbPopoverOpen: false
+    };
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function getPatient() {
+      return state.patients.find(p => p.id === state.patientId) || state.patients[0];
+    }
+
+    function getPendingClinicalConsultas(patient) {
+      return patient.consultas.filter(c => {
+        if (c.status !== 'realizada') return false;
+        if (c.tipo === 'avaliação') {
+          return !patient.prontuario.some(e => e.tipo === 'avaliação' && e.consultaId === c.id);
+        }
+        return !patient.prontuario.some(e => e.tipo === 'evolução' && e.consultaId === c.id);
+      });
+    }
+
+    function getPendingCobrancas(patient) {
+      return patient.cobrancas.filter(cb => cb.status === 'pendente');
+    }
+
+    function getTotalGlobalPendencias() {
+      return state.patients.reduce((acc, p) => {
+        return acc + getPendingClinicalConsultas(p).length + getPendingCobrancas(p).length;
+      }, 0);
+    }
+
+    function getLastAvaliacao(patient) {
+      return patient.prontuario.find(e => e.tipo === 'avaliação') || null;
+    }
+
+    function getRecentEvolucoes(patient, count = 2) {
+      return patient.prontuario.filter(e => e.tipo === 'evolução').slice(0, count);
+    }
+
+    function formatBRL(value) {
+      return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function highlightText(text, query) {
+      const safe = escapeHtml(text);
+      if (!query || !query.trim()) return safe.replace(/\n/g, '<br>');
+      const escapedQ = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(${escapedQ})`, 'gi');
+      return safe.replace(regex, '<mark>$1</mark>').replace(/\n/g, '<br>');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.innerHTML = `<span class="text-emerald-400">${ICONS.check}</span><span>${escapeHtml(msg)}</span>`;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function modalityBadge(mod) {
+      if (mod === 'domicílio') {
+        return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium badge-domicilio">${ICONS.home} Domicílio</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium badge-consultorio">${ICONS.building} Consultório</span>`;
+    }
+
+    function statusConsultaBadge(c) {
+      if (c.status === 'realizada') return `<span class="px-1.5 py-0.5 rounded text-[11px] font-medium badge-ok">Realizada</span>`;
+      if (c.status === 'agendada') return `<span class="px-1.5 py-0.5 rounded text-[11px] font-medium badge-consultorio">Agendada</span>`;
+      if (c.status === 'falta') return `<span class="px-1.5 py-0.5 rounded text-[11px] font-medium badge-warn">Falta${c.abonada ? ' (abonada)' : ' (cobrada)'}</span>`;
+      return `<span class="px-1.5 py-0.5 rounded text-[11px] font-medium badge-neutral">Cancelada</span>`;
+    }
+
+    function getFilteredTimeline(patient) {
+      const q = state.searchQuery.trim().toLowerCase();
+      const pending = getPendingClinicalConsultas(patient);
+
+      const items = [];
+      // Merge pending markers + prontuario entries
+      pending.forEach(c => {
+        const expectedType = c.tipo === 'avaliação' ? 'avaliação' : 'evolução';
+        if (state.filterType !== 'tudo' && state.filterType !== expectedType) return;
+        if (q && !(`pendente ${expectedType} ${c.data} ${c.modalidade}`).includes(q)) return;
+        items.push({ kind: 'pending', consulta: c, expectedType });
+      });
+
+      patient.prontuario.forEach(entry => {
+        if (state.filterType !== 'tudo' && entry.tipo !== state.filterType) return;
+        if (q && !entry.texto.toLowerCase().includes(q) && !entry.data.includes(q)) return;
+        items.push({ kind: 'entry', entry });
+      });
+
+      return items;
+    }
+
+    // =========================================================================
+    // MUTATIONS (IN-MEMORY)
+    // =========================================================================
+    function saveNewEntry(mode, consultaId, text, customDate) {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        showToast('Escreva o texto clínico antes de salvar.');
+        return false;
+      }
+      const patient = getPatient();
+      const consulta = consultaId ? patient.consultas.find(c => c.id === consultaId) : null;
+      const newEntry = {
+        id: 'e_' + Date.now(),
+        tipo: mode,
+        consultaId: consulta ? consulta.id : null,
+        data: consulta ? consulta.data : (customDate || '08/12/2026'),
+        hora: consulta ? consulta.hora : null,
+        modalidade: consulta ? consulta.modalidade : patient.modalidadeHabitual,
+        texto: trimmed,
+        atualizadoEm: 'Agora mesmo'
+      };
+      patient.prontuario.unshift(newEntry);
+      state.composerOpen = false;
+      state.composerDraft = '';
+      state.inlineDraft = '';
+      showToast(mode === 'avaliação' ? 'Avaliação registrada no Prontuário.' : 'Evolução registrada no Prontuário.');
+      render();
+      return true;
+    }
+
+    function saveEditEntry(entryId) {
+      const trimmed = state.editingDraft.trim();
+      if (!trimmed) {
+        showToast('O texto não pode ficar vazio.');
+        return;
+      }
+      const patient = getPatient();
+      const entry = patient.prontuario.find(e => e.id === entryId);
+      if (entry) {
+        entry.texto = trimmed;
+        entry.atualizadoEm = 'Editado agora';
+      }
+      state.editingEntryId = null;
+      state.editingDraft = '';
+      showToast('Registro atualizado.');
+      render();
+    }
+
+    function deleteEntry(entryId) {
+      const patient = getPatient();
+      patient.prontuario = patient.prontuario.filter(e => e.id !== entryId);
+      state.confirmDeleteId = null;
+      showToast('Registro excluído do Prontuário.');
+      render();
+    }
+
+    function toggleCobranca(cbId) {
+      const patient = getPatient();
+      const cb = patient.cobrancas.find(x => x.id === cbId);
+      if (!cb) return;
+      if (cb.status === 'pendente') {
+        cb.status = 'paga';
+        cb.dataPagamento = '08/12/2026';
+        showToast(`Cobrança de ${formatBRL(cb.valor)} marcada como paga.`);
+        if (getPendingCobrancas(patient).length === 0) {
+          state.cbPopoverOpen = false;
+        }
+      } else if (cb.status === 'paga') {
+        cb.status = 'pendente';
+        cb.dataPagamento = null;
+        showToast('Cobrança revertida para pendente.');
+      }
+      render();
+    }
+
+    function openComposer(mode, consultaId = null) {
+      state.composerMode = mode;
+      state.composerConsultaId = consultaId;
+      state.composerDraft = '';
+      state.composerOpen = true;
+      render();
+      setTimeout(() => {
+        const ta = document.getElementById('composer-textarea');
+        if (ta) ta.focus();
+      }, 40);
+    }
+
+    // =========================================================================
+    // SHARED SHELL (Estúdio Contemporâneo — Issue #12)
+    // =========================================================================
+    function renderShell(mainContentHtml, topActionsHtml = '') {
+      const isMobile = state.viewport === 'mobile';
+      const patient = getPatient();
+      const globalPendencias = getTotalGlobalPendencias();
+
+      const patientSwitcher = `
+        <select id="patient-switcher" class="field-input text-xs font-medium px-2 py-1 max-w-[175px] truncate cursor-pointer" title="Trocar Paciente de exemplo">
+          ${state.patients.map(p => {
+            const pend = getPendingClinicalConsultas(p).length + getPendingCobrancas(p).length;
+            return `<option value="${p.id}" ${p.id === state.patientId ? 'selected' : ''}>${escapeHtml(p.nome)}${pend ? ` (${pend})` : ''}</option>`;
+          }).join('')}
+        </select>
+      `;
+
+      if (isMobile) {
+        return `
+          <div class="flex flex-col h-full">
+            <!-- Mobile Header (Issue #12: logo/back, title, theme, pendências, settings, contextual CTA — no FAB) -->
+            <header class="shrink-0 h-[54px] px-3 flex items-center justify-between gap-2 border-b" style="background:var(--surface);border-color:var(--border)">
+              <div class="flex items-center gap-2 min-w-0">
+                <button class="btn-ghost p-1.5" title="Voltar para Pacientes" onclick="showToast('Voltaria para a lista de Pacientes')">${ICONS.back}</button>
+                <div class="min-w-0">
+                  <div class="text-[11px] leading-none" style="color:var(--text-muted)">Pacientes</div>
+                  <div class="text-sm font-semibold truncate">${escapeHtml(patient.nome)}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button class="btn-ghost relative p-1.5" title="Pendências globais" onclick="showToast('${globalPendencias} pendência(s) no app')">
+                  ${ICONS.bell}
+                  ${globalPendencias > 0 ? `<span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500"></span>` : ''}
+                </button>
+                ${topActionsHtml}
+              </div>
+            </header>
+
+            <!-- Patient switcher strip (prototype convenience on mobile) -->
+            <div class="shrink-0 px-3 py-1.5 flex items-center justify-between gap-2 border-b text-[11px]" style="background:var(--surface-2);border-color:var(--border);color:var(--text-muted)">
+              <span>Paciente de teste:</span>
+              ${patientSwitcher}
+            </div>
+
+            <!-- Scrollable Content -->
+            <main class="flex-1 overflow-y-auto no-scrollbar">
+              ${mainContentHtml}
+            </main>
+
+            <!-- Mobile Bottom 3-Tab Bar (Issue #12) -->
+            <nav class="shrink-0 h-[58px] grid grid-cols-3 border-t px-2" style="background:var(--surface);border-color:var(--border)">
+              <button class="flex flex-col items-center justify-center gap-0.5 text-[11px]" style="color:var(--text-muted)" onclick="showToast('Navegaria para Agenda')">
+                ${ICONS.calendar}<span>Agenda</span>
+              </button>
+              <button class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold" style="color:var(--text)">
+                ${ICONS.users}<span>Pacientes</span>
+              </button>
+              <button class="flex flex-col items-center justify-center gap-0.5 text-[11px]" style="color:var(--text-muted)" onclick="showToast('Navegaria para Financeiro')">
+                ${ICONS.wallet}<span>Financeiro</span>
+              </button>
+            </nav>
+          </div>
+        `;
+      }
+
+      // Desktop: 64px dark Icon Rail + slim utility topbar
+      return `
+        <div class="flex min-h-screen">
+          <!-- 64px Compact Dark Icon Rail -->
+          <aside class="w-[64px] shrink-0 flex flex-col items-center py-3 justify-between sticky top-0 h-screen" style="background:var(--rail-bg);color:var(--rail-fg)">
+            <div class="flex flex-col items-center gap-4">
+              <div class="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-xs tracking-tight border border-white/10" style="background:#23232A;color:#FAFAFA" title="Consultório Dr. Gustavo">
+                FA
+              </div>
+              <nav class="flex flex-col items-center gap-1.5 mt-1">
+                <button class="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-white/10 transition" title="Agenda" onclick="showToast('Navegaria para Agenda')">
+                  ${ICONS.calendar}
+                </button>
+                <button class="w-10 h-10 rounded-lg flex items-center justify-center transition" style="background:var(--rail-active-bg);color:var(--rail-active-fg)" title="Pacientes (ativo)">
+                  ${ICONS.users}
+                </button>
+                <button class="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-white/10 transition" title="Financeiro" onclick="showToast('Navegaria para Financeiro')">
+                  ${ICONS.wallet}
+                </button>
+              </nav>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <button id="rail-theme-btn" class="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-white/10 transition" title="Alternar tema">
+                ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
+              </button>
+              <button class="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-white/10 transition" title="Configurações" onclick="showToast('Abriria Configurações')">
+                ${ICONS.settings}
+              </button>
+            </div>
+          </aside>
+
+          <!-- Main Desktop Area -->
+          <div class="flex-1 flex flex-col min-w-0">
+            <header class="h-[56px] shrink-0 px-6 flex items-center justify-between gap-4 border-b sticky top-0 z-20" style="background:var(--surface);border-color:var(--border)">
+              <div class="flex items-center gap-3 min-w-0">
+                <button class="btn-ghost px-2 py-1 text-xs inline-flex items-center gap-1.5" onclick="showToast('Voltaria para a lista de Pacientes')">
+                  ${ICONS.back} <span>Pacientes</span>
+                </button>
+                <span style="color:var(--border-strong)">/</span>
+                <span class="font-semibold text-sm truncate">${escapeHtml(patient.nome)}</span>
+                <span class="px-1.5 py-0.5 rounded text-[11px] font-medium badge-ok">${patient.status === 'ativo' ? 'Ativo' : 'Inativo'}</span>
+                <div class="ml-2 pl-3 border-l flex items-center gap-2" style="border-color:var(--border)">
+                  <span class="text-[11px]" style="color:var(--text-muted)">Trocar exemplo:</span>
+                  ${patientSwitcher}
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button class="btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1.5" onclick="showToast('${globalPendencias} pendência(s) abertas no app')">
+                  ${ICONS.bell}
+                  <span>Pendências</span>
+                  ${globalPendencias > 0 ? `<span class="font-mono-num px-1.5 py-0.2 rounded-full text-[11px] font-semibold badge-warn">${globalPendencias}</span>` : ''}
+                </button>
+                ${topActionsHtml}
+              </div>
+            </header>
+
+            <main class="flex-1 min-w-0">
+              ${mainContentHtml}
+            </main>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // SHARED SUB-BLOCKS (Prontuário Cards, Pacotes, Cobranças, Consultas)
+    // =========================================================================
+    function renderPackageCard(pk, compact = false) {
+      const livres = pk.total - pk.consumidas - pk.reservadas;
+      const pctConsumidas = Math.round((pk.consumidas / pk.total) * 100);
+      const pctReservadas = Math.round((pk.reservadas / pk.total) * 100);
+      return `
+        <div class="surface-card ${compact ? 'p-3' : 'p-3.5'}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold truncate">${escapeHtml(pk.descricao)}</div>
+              <div class="text-[11px] mt-0.5" style="color:var(--text-muted)">
+                Contratado em <span class="font-mono-num">${pk.contratadoEm}</span> · <span class="font-mono-num">${formatBRL(pk.valor)}</span>
+              </div>
+            </div>
+            <span class="shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${pk.cobrancaStatus === 'paga' ? 'badge-ok' : 'badge-warn'}">
+              ${pk.cobrancaStatus === 'paga' ? 'Pago' : 'Cobrança pendente'}
+            </span>
+          </div>
+          <!-- Progress bar: consumidas (solid) + reservadas (striped/muted) -->
+          <div class="mt-2.5 h-2 rounded-full overflow-hidden flex" style="background:var(--surface-2)">
+            <div style="width:${pctConsumidas}%;background:var(--accent)"></div>
+            <div style="width:${pctReservadas}%;background:var(--accent-soft-fg);opacity:0.45"></div>
+          </div>
+          <div class="mt-2 flex items-center justify-between text-[11px] font-mono-num">
+            <span><strong>${pk.consumidas}/${pk.total}</strong> consumidas</span>
+            <span style="color:var(--text-muted)">${pk.reservadas} reservadas · <strong style="color:var(--text)">${livres} livres</strong></span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCobrancasList(patient, compact = false) {
+      if (!patient.cobrancas.length) {
+        return `<div class="text-xs py-3" style="color:var(--text-muted)">Nenhuma Cobrança registrada.</div>`;
+      }
+      return `
+        <div class="divide-y" style="border-color:var(--border)">
+          ${patient.cobrancas.map(cb => `
+            <div class="${compact ? 'py-2.5' : 'py-3'} flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-xs font-medium truncate">${escapeHtml(cb.descricao)}</div>
+                <div class="text-[11px] mt-0.5 flex items-center gap-2" style="color:var(--text-muted)">
+                  <span class="font-mono-num">Ref. ${cb.dataRef}</span>
+                  ${cb.status === 'paga' ? `<span>· Paga em <span class="font-mono-num">${cb.dataPagamento}</span></span>` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="font-mono-num text-xs font-semibold">${formatBRL(cb.valor)}</span>
+                ${cb.status === 'pendente'
+                  ? `<button data-toggle-cb="${cb.id}" class="btn-primary px-2.5 py-1 text-[11px] inline-flex items-center gap-1">${ICONS.check} Quitar</button>`
+                  : `<button data-toggle-cb="${cb.id}" class="btn-ghost px-2 py-1 text-[11px] inline-flex items-center gap-1" title="Reverter para pendente"><span class="badge-ok px-1.5 py-0.5 rounded">Paga</span> ${ICONS.undo}</button>`
+                }
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderConsultasTab(patient) {
+      const pendingIds = new Set(getPendingClinicalConsultas(patient).map(c => c.id));
+      return `
+        <div class="surface-card overflow-hidden">
+          <div class="px-4 py-3 border-b flex items-center justify-between" style="border-color:var(--border)">
+            <div>
+              <h3 class="text-sm font-semibold">Histórico de Consultas</h3>
+              <p class="text-[11px]" style="color:var(--text-muted)">Inclui agendadas, realizadas, faltas e canceladas (faltas/canceladas não poluem o Prontuário).</p>
+            </div>
+            <button class="btn-primary px-2.5 py-1.5 text-xs inline-flex items-center gap-1" onclick="showToast('Abriria modal Nova Consulta para este Paciente')">${ICONS.plus} Nova Consulta</button>
+          </div>
+          <div class="divide-y" style="border-color:var(--border)">
+            ${patient.consultas.map(c => `
+              <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="font-mono-num text-xs font-semibold w-[112px] shrink-0">${c.data} <span style="color:var(--text-muted)">${c.hora}</span></div>
+                  <div class="flex items-center flex-wrap gap-1.5">
+                    <span class="text-xs font-medium capitalize">${c.tipo}</span>
+                    ${modalityBadge(c.modalidade)}
+                    ${statusConsultaBadge(c)}
+                    ${c.pacoteId ? `<span class="px-1.5 py-0.5 rounded text-[10px] badge-neutral">Pacote</span>` : `<span class="px-1.5 py-0.5 rounded text-[10px] badge-neutral">Avulsa</span>`}
+                  </div>
+                </div>
+                <div class="shrink-0">
+                  ${pendingIds.has(c.id)
+                    ? `<button data-open-composer="${c.tipo === 'avaliação' ? 'avaliação' : 'evolução'}" data-consulta-id="${c.id}" class="btn-primary px-2.5 py-1 text-[11px]">Registrar ${c.tipo === 'avaliação' ? 'Avaliação' : 'Evolução'}</button>`
+                    : ''
+                  }
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCadastroTab(patient) {
+      return `
+        <div class="surface-card p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold">Dados do Paciente</h3>
+            <button class="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1" onclick="showToast('Edição cadastral no MVP')">${ICONS.edit} Editar</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <div class="text-[11px] uppercase tracking-wide" style="color:var(--text-muted)">Telefone</div>
+              <div class="mt-1 font-mono-num font-medium">${escapeHtml(patient.telefone)}</div>
+            </div>
+            <div>
+              <div class="text-[11px] uppercase tracking-wide" style="color:var(--text-muted)">Modalidade habitual</div>
+              <div class="mt-1">${modalityBadge(patient.modalidadeHabitual)}</div>
+            </div>
+            <div class="sm:col-span-2">
+              <div class="text-[11px] uppercase tracking-wide" style="color:var(--text-muted)">Endereço (padrão para Domicílio)</div>
+              <div class="mt-1 flex items-center justify-between gap-2">
+                <span>${escapeHtml(patient.endereco)}</span>
+                <button class="btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 shrink-0" onclick="showToast('Abriria rota no Google Maps / Waze')">${ICONS.external} Maps</button>
+              </div>
+            </div>
+            <div class="sm:col-span-2">
+              <div class="text-[11px] uppercase tracking-wide" style="color:var(--text-muted)">Observações cadastrais</div>
+              <div class="mt-1 p-2.5 rounded text-xs" style="background:var(--surface-2)">${escapeHtml(patient.observacoes)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProntuarioFilterBar(patient) {
+      const counts = {
+        tudo: patient.prontuario.length,
+        avaliação: patient.prontuario.filter(e => e.tipo === 'avaliação').length,
+        evolução: patient.prontuario.filter(e => e.tipo === 'evolução').length
+      };
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="inline-flex p-0.5 rounded-lg border text-xs" style="background:var(--surface-2);border-color:var(--border)">
+            ${[
+              { id: 'tudo', label: `Tudo (${counts.tudo})` },
+              { id: 'avaliação', label: `Avaliações (${counts.avaliação})` },
+              { id: 'evolução', label: `Evoluções (${counts.evolução})` }
+            ].map(f => `
+              <button data-filter-type="${f.id}" class="px-2.5 py-1 rounded-md font-medium transition ${state.filterType === f.id ? 'shadow-sm' : ''}"
+                style="${state.filterType === f.id ? 'background:var(--surface);color:var(--text)' : 'color:var(--text-muted)'}">
+                ${f.label}
+              </button>
+            `).join('')}
+          </div>
+          <div class="relative flex-1 min-w-[180px] max-w-[260px]">
+            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style="color:var(--text-muted)">${ICONS.search}</span>
+            <input id="prontuario-search" type="text" value="${escapeHtml(state.searchQuery)}" placeholder="Buscar no Prontuário..."
+              class="field-input w-full pl-8 pr-2.5 py-1.5 text-xs" />
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTimelineEntry(entry) {
+      const isEval = entry.tipo === 'avaliação';
+      const isEditing = state.editingEntryId === entry.id;
+      const isConfirmingDel = state.confirmDeleteId === entry.id;
+
+      return `
+        <article class="surface-card p-4 ${isEval ? 'border-l-[3px]' : ''}" style="${isEval ? 'border-left-color:var(--accent-soft-fg)' : ''}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center flex-wrap gap-2">
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wide ${isEval ? 'badge-consultorio' : 'badge-neutral'}">
+                ${isEval ? 'Avaliação' : 'Evolução'}
+              </span>
+              <span class="font-mono-num text-xs font-semibold">${entry.data}${entry.hora ? ` · ${entry.hora}` : ''}</span>
+              ${modalityBadge(entry.modalidade)}
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              ${!isEditing ? `
+                <button data-edit-entry="${entry.id}" class="btn-ghost p-1.5" title="Editar registro">${ICONS.edit}</button>
+                <button data-ask-delete="${entry.id}" class="btn-ghost p-1.5" title="Excluir registro">${ICONS.trash}</button>
+              ` : ''}
+            </div>
+          </div>
+
+          ${isConfirmingDel ? `
+            <div class="mt-3 p-2.5 rounded-md flex items-center justify-between gap-2 text-xs" style="background:var(--danger-soft);color:var(--danger-fg)">
+              <span>Excluir esta ${entry.tipo} permanentemente?</span>
+              <div class="flex items-center gap-1.5">
+                <button data-cancel-delete class="btn-secondary px-2 py-1 text-[11px]">Cancelar</button>
+                <button data-confirm-delete="${entry.id}" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-red-600 text-white hover:bg-red-700">Excluir</button>
+              </div>
+            </div>
+          ` : ''}
+
+          ${isEditing ? `
+            <div class="mt-3 space-y-2">
+              <textarea id="edit-entry-textarea" rows="5" class="field-input w-full p-2.5 text-xs leading-relaxed">${escapeHtml(state.editingDraft)}</textarea>
+              <div class="flex items-center justify-end gap-2">
+                <button data-cancel-edit class="btn-secondary px-3 py-1.5 text-xs">Cancelar</button>
+                <button data-save-edit="${entry.id}" class="btn-primary px-3 py-1.5 text-xs">Salvar alterações</button>
+              </div>
+            </div>
+          ` : `
+            <div class="mt-3 text-[13px] leading-relaxed whitespace-normal" style="color:var(--text)">
+              ${highlightText(entry.texto, state.searchQuery)}
+            </div>
+            <div class="mt-3 pt-2 border-t flex items-center justify-between text-[11px]" style="border-color:var(--border);color:var(--text-muted)">
+              <span>${entry.consultaId ? 'Vinculada à Consulta' : 'Registro avulso no Prontuário'}</span>
+              <span>Atualizado: ${entry.atualizadoEm}</span>
+            </div>
+          `}
+        </article>
+      `;
+    }
+
+    function renderPendingTimelineMarker(c, expectedType) {
+      return `
+        <div class="p-3.5 rounded-lg border flex flex-wrap items-center justify-between gap-3 badge-warn">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="shrink-0">${ICONS.alert}</span>
+            <div class="min-w-0">
+              <div class="text-xs font-semibold">Consulta realizada sem ${expectedType === 'avaliação' ? 'Avaliação' : 'Evolução'}</div>
+              <div class="text-[11px] opacity-85 font-mono-num">${c.data} às ${c.hora} · ${c.modalidade}</div>
+            </div>
+          </div>
+          <button data-open-composer="${expectedType}" data-consulta-id="${c.id}" class="btn-primary px-3 py-1.5 text-xs shrink-0">
+            Registrar ${expectedType === 'avaliação' ? 'Avaliação' : 'Evolução'}
+          </button>
+        </div>
+      `;
+    }
+
+    function renderTimelineList(patient, hidePendingMarkers = false) {
+      const items = getFilteredTimeline(patient).filter(it => !(hidePendingMarkers && it.kind === 'pending'));
+      if (!items.length) {
+        return `
+          <div class="surface-card p-8 text-center">
+            <div class="text-sm font-medium">Nenhum registro encontrado</div>
+            <p class="text-xs mt-1" style="color:var(--text-muted)">
+              ${state.searchQuery ? 'Tente outro termo de busca ou limpe o filtro.' : 'Este Paciente ainda não possui registros no Prontuário.'}
+            </p>
+          </div>
+        `;
+      }
+      return `
+        <div class="space-y-3">
+          ${items.map(it => it.kind === 'pending'
+            ? renderPendingTimelineMarker(it.consulta, it.expectedType)
+            : renderTimelineEntry(it.entry)
+          ).join('')}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // VARIANT A — TIMELINE-FIRST COM COMPOSITOR INLINE
+    // =========================================================================
+    function renderVariantA() {
+      const patient = getPatient();
+      const isMobile = state.viewport === 'mobile';
+      const pendingClin = getPendingClinicalConsultas(patient);
+      const pendingCb = getPendingCobrancas(patient);
+      const totalAberto = pendingCb.reduce((s, c) => s + c.valor, 0);
+      const activePk = patient.pacotes.find(pk => pk.status === 'ativo');
+      const lastEval = getLastAvaliacao(patient);
+      const firstPending = pendingClin[0] || null;
+
+      const topCta = `
+        <button data-open-composer="avaliação" class="btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1">
+          ${ICONS.plus} ${isMobile ? 'Aval.' : 'Nova Avaliação'}
+        </button>
+      `;
+
+      // Inline composer pinned right above the timeline when there's a pending Consulta OR user opened manual Avaliação
+      const showInlineComposer = firstPending || state.composerOpen;
+      const inlineMode = state.composerOpen ? state.composerMode : (firstPending ? (firstPending.tipo === 'avaliação' ? 'avaliação' : 'evolução') : 'evolução');
+      const inlineConsulta = state.composerOpen
+        ? (state.composerConsultaId ? patient.consultas.find(c => c.id === state.composerConsultaId) : null)
+        : firstPending;
+
+      const content = `
+        <div class="${isMobile ? 'px-3 py-3' : 'max-w-[780px] mx-auto px-6 py-5'} space-y-4">
+          <!-- Compact Sticky Patient Strip -->
+          <section class="surface-card p-3.5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm shrink-0" style="background:var(--surface-2);border:1px solid var(--border)">
+                  ${patient.iniciais}
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <h1 class="text-base font-bold leading-tight">${escapeHtml(patient.nome)}</h1>
+                    ${modalityBadge(patient.modalidadeHabitual)}
+                  </div>
+                  <div class="mt-1 flex items-center flex-wrap gap-x-3 gap-y-1 text-xs" style="color:var(--text-muted)">
+                    <span class="inline-flex items-center gap-1 font-mono-num">${ICONS.phone} ${escapeHtml(patient.telefone)}</span>
+                    <button class="inline-flex items-center gap-1 hover:underline" onclick="showToast('Abriria rota no Maps/Waze')">${ICONS.mapPin} Mapa</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Status Pills (Pacote + Pendência Financeira) -->
+              <div class="flex items-center flex-wrap gap-1.5">
+                ${activePk ? `
+                  <button data-set-tab="financeiro" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition hover:opacity-90" style="background:var(--surface-2);border-color:var(--border)">
+                    ${ICONS.package}
+                    <span class="font-mono-num font-semibold">${activePk.consumidas}/${activePk.total}</span>
+                    <span style="color:var(--text-muted)">(${activePk.total - activePk.consumidas - activePk.reservadas} livre${activePk.total - activePk.consumidas - activePk.reservadas === 1 ? '' : 's'})</span>
+                  </button>
+                ` : `<span class="px-2 py-1 rounded-md text-xs badge-neutral">Sem Pacote ativo</span>`}
+
+                ${totalAberto > 0 ? `
+                  <div class="relative" id="cb-pill-wrapper">
+                    <button id="cb-pill-trigger" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium badge-warn cursor-pointer transition hover:opacity-90"
+                      title="${isMobile ? 'Toque para ver e quitar pendências' : 'Passe o mouse ou clique para quitar individualmente'}">
+                      ${ICONS.alert}
+                      <span>Aberto <strong class="font-mono-num">${formatBRL(totalAberto)}</strong></span>
+                      <span class="font-mono-num px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-950/15">${pendingCb.length}</span>
+                      ${ICONS.chevronDown}
+                    </button>
+
+                    ${(!isMobile && state.cbPopoverOpen) ? `
+                      <div id="cb-desktop-popover" class="absolute right-0 top-full pt-1.5 w-[330px] z-30">
+                        <div class="surface-card p-3 shadow-xl" style="box-shadow:var(--shadow-lg)">
+                        <div class="flex items-center justify-between pb-2 mb-2 border-b" style="border-color:var(--border)">
+                          <span class="text-xs font-semibold">Cobranças pendentes (${pendingCb.length})</span>
+                          <span class="font-mono-num text-xs font-semibold" style="color:var(--warn-fg)">${formatBRL(totalAberto)}</span>
+                        </div>
+                        <div class="space-y-2 max-h-[220px] overflow-y-auto">
+                          ${pendingCb.map(cb => `
+                            <div class="p-2 rounded-md border flex items-center justify-between gap-2" style="border-color:var(--border);background:var(--bg)">
+                              <div class="min-w-0">
+                                <div class="text-xs font-medium truncate">${escapeHtml(cb.descricao)}</div>
+                                <div class="text-[11px] font-mono-num" style="color:var(--text-muted)">Ref. ${cb.dataRef} · <strong style="color:var(--text)">${formatBRL(cb.valor)}</strong></div>
+                              </div>
+                              <button data-toggle-cb="${cb.id}" class="btn-primary px-2.5 py-1 text-[11px] shrink-0 inline-flex items-center gap-1">${ICONS.check} Quitar</button>
+                            </div>
+                          `).join('')}
+                        </div>
+                        <div class="mt-2.5 pt-2 border-t flex items-center justify-between" style="border-color:var(--border)">
+                          <button data-set-tab="financeiro" data-close-cb-pop class="text-[11px] font-medium hover:underline" style="color:var(--text-muted)">Ver tudo em Pacotes & Cobranças</button>
+                          <button data-close-cb-pop class="text-[11px] hover:underline" style="color:var(--text-muted)">Fechar</button>
+                        </div>
+                        </div>
+                      </div>
+                    ` : ''}
+                  </div>
+                ` : `
+                  <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium badge-ok">${ICONS.check} Em dia</span>
+                `}
+              </div>
+            </div>
+
+            <!-- Segmented Tabs -->
+            <div class="mt-3.5 pt-2.5 border-t flex items-center gap-1 overflow-x-auto no-scrollbar" style="border-color:var(--border)">
+              ${[
+                { id: 'prontuario', label: 'Prontuário', badge: pendingClin.length },
+                { id: 'consultas', label: 'Consultas', badge: 0 },
+                { id: 'financeiro', label: 'Pacotes & Cobranças', badge: pendingCb.length },
+                { id: 'cadastro', label: 'Cadastro', badge: 0 }
+              ].map(t => `
+                <button data-set-tab="${t.id}" class="px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition"
+                  style="${state.activeTab === t.id ? 'background:var(--accent);color:var(--accent-fg)' : 'color:var(--text-muted)'}">
+                  ${t.label}
+                  ${t.badge > 0 ? `<span class="font-mono-num px-1.5 rounded-full text-[10px] font-bold ${state.activeTab === t.id ? 'bg-amber-400 text-zinc-950' : 'badge-warn'}">${t.badge}</span>` : ''}
+                </button>
+              `).join('')}
+            </div>
+          </section>
+
+          ${state.activeTab === 'prontuario' ? `
+            <!-- INLINE COMPOSER (right above the timeline, so last Evolução is right below!) -->
+            ${showInlineComposer ? `
+              <section class="surface-card p-4 border-2" style="border-color:var(--accent)">
+                <div class="flex items-center justify-between gap-2 mb-2.5">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wide badge-warn">
+                      ${inlineMode === 'avaliação' ? 'Nova Avaliação' : 'Registrar Evolução'}
+                    </span>
+                    ${inlineConsulta ? `
+                      <span class="text-xs font-mono-num font-medium">Consulta de ${inlineConsulta.data} · ${inlineConsulta.hora}</span>
+                      ${modalityBadge(inlineConsulta.modalidade)}
+                    ` : `
+                      <input id="inline-date" type="text" value="${escapeHtml(state.composerDate)}" class="field-input px-2 py-0.5 text-xs font-mono-num w-[96px]" />
+                    `}
+                  </div>
+                  ${state.composerOpen ? `<button data-close-composer class="btn-ghost p-1">${ICONS.x}</button>` : ''}
+                </div>
+
+                ${lastEval ? `
+                  <div class="mb-2.5 rounded-md border text-xs" style="background:var(--surface-2);border-color:var(--border)">
+                    <button id="toggle-eval-a" class="w-full px-3 py-2 flex items-center justify-between text-left font-medium">
+                      <span class="inline-flex items-center gap-1.5">
+                        ${ICONS.fileText}
+                        <span>Última Avaliação (<span class="font-mono-num">${lastEval.data}</span>)</span>
+                      </span>
+                      <span style="color:var(--text-muted)">${state.evalExpandedA ? ICONS.chevronUp : ICONS.chevronDown}</span>
+                    </button>
+                    ${state.evalExpandedA ? `
+                      <div class="px-3 pb-3 pt-1 border-t text-xs leading-relaxed" style="border-color:var(--border);color:var(--text-muted)">
+                        ${escapeHtml(lastEval.texto).replace(/\n/g, '<br>')}
+                      </div>
+                    ` : ''}
+                  </div>
+                ` : ''}
+
+                <textarea id="inline-composer-textarea" rows="4"
+                  placeholder="${inlineMode === 'avaliação'
+                    ? 'Queixa principal, histórico, achados clínicos, objetivos e conduta inicial...'
+                    : 'Como o Paciente chegou, conduta realizada, resposta ao exercício e próximos passos...'}"
+                  class="field-input w-full p-3 text-[13px] leading-relaxed">${escapeHtml(state.inlineDraft)}</textarea>
+
+                <div class="mt-2.5 flex items-center justify-between gap-2">
+                  <span class="text-[11px]" style="color:var(--text-muted)">A última Evolução está logo abaixo para consulta rápida.</span>
+                  <button id="save-inline-btn" data-mode="${inlineMode}" data-cid="${inlineConsulta ? inlineConsulta.id : ''}" class="btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5">
+                    ${ICONS.check} Salvar ${inlineMode === 'avaliação' ? 'Avaliação' : 'Evolução'}
+                  </button>
+                </div>
+              </section>
+            ` : `
+              <div class="surface-card p-3 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 text-xs" style="color:var(--text-muted)">
+                  <span class="text-emerald-600">${ICONS.check}</span>
+                  <span>Todas as Consultas realizadas já possuem registro clínico.</span>
+                </div>
+                <button data-open-composer="avaliação" class="btn-secondary px-2.5 py-1 text-xs">+ Nova Avaliação</button>
+              </div>
+            `}
+
+            <!-- Filter + Search -->
+            ${renderProntuarioFilterBar(patient)}
+
+            <!-- Timeline (hide the first pending marker if inline composer is already showing it) -->
+            ${renderTimelineList(patient, !!firstPending && !state.composerOpen)}
+          ` : ''}
+
+          ${state.activeTab === 'consultas' ? renderConsultasTab(patient) : ''}
+
+          ${state.activeTab === 'financeiro' ? `
+            <div class="space-y-4">
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-semibold">Pacotes ativos</h3>
+                  <button class="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1" onclick="showToast('Abriria modal Novo Pacote')">${ICONS.plus} Novo Pacote</button>
+                </div>
+                ${patient.pacotes.length
+                  ? patient.pacotes.map(pk => renderPackageCard(pk)).join('')
+                  : `<div class="surface-card p-4 text-xs" style="color:var(--text-muted)">Nenhum Pacote ativo. Consultas cobradas como avulsas.</div>`
+                }
+              </div>
+              <div class="surface-card p-4">
+                <h3 class="text-sm font-semibold mb-1">Cobranças</h3>
+                ${renderCobrancasList(patient)}
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.activeTab === 'cadastro' ? renderCadastroTab(patient) : ''}
+        </div>
+
+        ${(isMobile && state.cbPopoverOpen && pendingCb.length > 0) ? `
+          <div id="cb-mobile-backdrop" class="absolute inset-0 z-40 flex items-end bg-black/45 backdrop-blur-[1px]">
+            <div class="w-full rounded-t-2xl border-t p-4 space-y-3 shadow-2xl" style="background:var(--surface);border-color:var(--border)">
+              <div class="w-9 h-1 rounded-full mx-auto mb-1" style="background:var(--border-strong)"></div>
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-sm font-bold">Cobranças pendentes (${pendingCb.length})</div>
+                  <div class="text-[11px]" style="color:var(--text-muted)">Total em aberto: <span class="font-mono-num font-semibold" style="color:var(--warn-fg)">${formatBRL(totalAberto)}</span></div>
+                </div>
+                <button data-close-cb-pop class="btn-ghost p-1.5">${ICONS.x}</button>
+              </div>
+              <div class="space-y-2 max-h-[260px] overflow-y-auto">
+                ${pendingCb.map(cb => `
+                  <div class="p-3 rounded-lg border flex items-center justify-between gap-2.5" style="border-color:var(--border);background:var(--bg)">
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium leading-snug">${escapeHtml(cb.descricao)}</div>
+                      <div class="text-[11px] font-mono-num mt-0.5" style="color:var(--text-muted)">Ref. ${cb.dataRef} · <strong style="color:var(--text)">${formatBRL(cb.valor)}</strong></div>
+                    </div>
+                    <button data-toggle-cb="${cb.id}" class="btn-primary px-3 py-1.5 text-xs shrink-0 inline-flex items-center gap-1">${ICONS.check} Quitar</button>
+                  </div>
+                `).join('')}
+              </div>
+              <button data-set-tab="financeiro" data-close-cb-pop class="btn-secondary w-full py-2 text-xs">Ver histórico completo em Pacotes & Cobranças</button>
+            </div>
+          </div>
+        ` : ''}
+      `;
+
+      return renderShell(content, topCta);
+    }
+
+    // =========================================================================
+    // VARIANT B — SPLIT-PANE CLÍNICO + GAVETA LATERAL / BOTTOM SHEET
+    // =========================================================================
+    function renderVariantB() {
+      const patient = getPatient();
+      const isMobile = state.viewport === 'mobile';
+      const pendingClin = getPendingClinicalConsultas(patient);
+      const pendingCb = getPendingCobrancas(patient);
+      const lastEval = getLastAvaliacao(patient);
+      const recentEvs = getRecentEvolucoes(patient, 2);
+      const firstPending = pendingClin[0] || null;
+
+      const topCta = firstPending
+        ? `<button data-open-composer="${firstPending.tipo === 'avaliação' ? 'avaliação' : 'evolução'}" data-consulta-id="${firstPending.id}" class="btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5">
+            ${ICONS.edit} ${isMobile ? 'Evoluir' : (firstPending.tipo === 'avaliação' ? 'Registrar Avaliação' : 'Registrar Evolução')}
+          </button>`
+        : `<button data-open-composer="avaliação" class="btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5">${ICONS.plus} ${isMobile ? 'Aval.' : 'Nova Avaliação'}</button>`;
+
+      const leftDossier = `
+        <aside class="${isMobile ? 'space-y-3' : 'w-[340px] shrink-0 border-r p-5 space-y-4 overflow-y-auto'}" style="border-color:var(--border);background:var(--surface)">
+          <!-- Patient Identity -->
+          <div>
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm" style="background:var(--surface-2);border:1px solid var(--border)">
+                ${patient.iniciais}
+              </div>
+              <div class="min-w-0">
+                <h1 class="text-base font-bold truncate">${escapeHtml(patient.nome)}</h1>
+                <div class="mt-0.5 flex items-center gap-1.5">
+                  ${modalityBadge(patient.modalidadeHabitual)}
+                  <span class="text-[11px] font-mono-num" style="color:var(--text-muted)">${escapeHtml(patient.telefone)}</span>
+                </div>
+              </div>
+            </div>
+            <div class="mt-3 p-2.5 rounded-md text-xs flex items-start justify-between gap-2" style="background:var(--surface-2)">
+              <span class="leading-snug" style="color:var(--text-muted)">${escapeHtml(patient.endereco)}</span>
+              <button class="btn-secondary px-2 py-1 text-[11px] shrink-0 inline-flex items-center gap-1" onclick="showToast('Abriria rota no Maps/Waze')">${ICONS.external} Rota</button>
+            </div>
+            <p class="mt-2 text-[11px] leading-relaxed" style="color:var(--text-muted)">${escapeHtml(patient.observacoes)}</p>
+          </div>
+
+          <!-- Pacotes Ativos -->
+          <div class="pt-3 border-t space-y-2" style="border-color:var(--border)">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Pacotes ativos</span>
+              <button class="text-[11px] font-medium hover:underline" onclick="showToast('Abriria modal Novo Pacote')">+ Novo</button>
+            </div>
+            ${patient.pacotes.length
+              ? patient.pacotes.map(pk => renderPackageCard(pk, true)).join('')
+              : `<div class="text-xs p-2.5 rounded-md" style="background:var(--surface-2);color:var(--text-muted)">Sem Pacote ativo (avulso).</div>`
+            }
+          </div>
+
+          <!-- Pendências Financeiras -->
+          <div class="pt-3 border-t space-y-2" style="border-color:var(--border)">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Cobranças pendentes</span>
+              ${pendingCb.length > 0
+                ? `<span class="font-mono-num text-[11px] font-semibold badge-warn px-1.5 py-0.5 rounded">${formatBRL(pendingCb.reduce((s, c) => s + c.valor, 0))}</span>`
+                : `<span class="text-[11px] font-medium badge-ok px-1.5 py-0.5 rounded">Em dia</span>`
+              }
+            </div>
+            ${pendingCb.length > 0 ? `
+              <div class="space-y-2">
+                ${pendingCb.map(cb => `
+                  <div class="p-2.5 rounded-md border flex items-center justify-between gap-2" style="border-color:var(--border);background:var(--bg)">
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium truncate">${escapeHtml(cb.descricao)}</div>
+                      <div class="text-[11px] font-mono-num" style="color:var(--text-muted)">${formatBRL(cb.valor)} · ${cb.dataRef}</div>
+                    </div>
+                    <button data-toggle-cb="${cb.id}" class="btn-primary px-2 py-1 text-[11px] shrink-0">Quitar</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<div class="text-xs" style="color:var(--text-muted)">Nenhuma Cobrança em aberto.</div>`}
+          </div>
+
+          <!-- Pinned Última Avaliação (permanent clinical anchor on desktop) -->
+          ${!isMobile ? `
+            <div class="pt-3 border-t" style="border-color:var(--border)">
+              <button id="toggle-eval-b" class="w-full flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider" style="color:var(--text-muted)">
+                <span>Última Avaliação ${lastEval ? `(${lastEval.data})` : ''}</span>
+                <span>${state.evalPinnedExpandedB ? ICONS.chevronUp : ICONS.chevronDown}</span>
+              </button>
+              ${state.evalPinnedExpandedB ? `
+                <div class="mt-2 p-3 rounded-md text-xs leading-relaxed max-h-[220px] overflow-y-auto" style="background:var(--surface-2);color:var(--text)">
+                  ${lastEval ? escapeHtml(lastEval.texto).replace(/\n/g, '<br>') : '<span style="color:var(--text-muted)">Sem Avaliação registrada ainda.</span>'}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+        </aside>
+      `;
+
+      // Slide-over Drawer (Desktop) / Bottom Sheet (Mobile) for writing Evolução/Avaliação
+      const composerDrawer = state.composerOpen ? (() => {
+        const c = state.composerConsultaId ? patient.consultas.find(x => x.id === state.composerConsultaId) : null;
+        return `
+          <div class="${isMobile ? 'absolute' : 'fixed'} inset-0 z-40 flex ${isMobile ? 'items-end' : 'justify-end'} bg-black/40 backdrop-blur-[1px]">
+            <div class="${isMobile ? 'w-full max-h-[86%] rounded-t-2xl' : 'w-[480px] max-w-full h-full'} flex flex-col border-l shadow-2xl" style="background:var(--surface);border-color:var(--border)">
+              <div class="px-4 py-3.5 border-b flex items-center justify-between" style="border-color:var(--border)">
+                <div>
+                  <div class="text-sm font-bold">${state.composerMode === 'avaliação' ? 'Registrar Avaliação' : 'Registrar Evolução'}</div>
+                  <div class="text-[11px] font-mono-num" style="color:var(--text-muted)">
+                    ${c ? `Consulta ${c.data} às ${c.hora} · ${c.modalidade}` : `Registro avulso · ${state.composerDate}`}
+                  </div>
+                </div>
+                <button data-close-composer class="btn-ghost p-1.5">${ICONS.x}</button>
+              </div>
+
+              <div class="flex-1 overflow-y-auto p-4 space-y-3">
+                <!-- Expandable quick reference inside drawer/sheet -->
+                ${(lastEval || recentEvs.length) ? `
+                  <div class="rounded-lg border text-xs" style="background:var(--surface-2);border-color:var(--border)">
+                    <button id="toggle-mobile-ref" class="w-full px-3 py-2 flex items-center justify-between font-medium">
+                      <span class="inline-flex items-center gap-1.5">${ICONS.fileText} Referência rápida (última Evolução / Avaliação)</span>
+                      <span>${state.mobileRefExpanded ? ICONS.chevronUp : ICONS.chevronDown}</span>
+                    </button>
+                    ${state.mobileRefExpanded ? `
+                      <div class="px-3 pb-3 pt-2 border-t space-y-2.5 max-h-[180px] overflow-y-auto" style="border-color:var(--border)">
+                        ${recentEvs[0] ? `
+                          <div>
+                            <div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Última Evolução (${recentEvs[0].data})</div>
+                            <p class="mt-0.5 text-xs leading-relaxed">${escapeHtml(recentEvs[0].texto).replace(/\n/g, '<br>')}</p>
+                          </div>
+                        ` : ''}
+                        ${lastEval ? `
+                          <div class="pt-2 border-t" style="border-color:var(--border)">
+                            <div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--accent-soft-fg)">Última Avaliação (${lastEval.data})</div>
+                            <p class="mt-0.5 text-xs leading-relaxed" style="color:var(--text-muted)">${escapeHtml(lastEval.texto).slice(0, 220)}${lastEval.texto.length > 220 ? '...' : ''}</p>
+                          </div>
+                        ` : ''}
+                      </div>
+                    ` : ''}
+                  </div>
+                ` : ''}
+
+                ${!c ? `
+                  <div>
+                    <label class="text-[11px] font-medium block mb-1" style="color:var(--text-muted)">Data da Avaliação</label>
+                    <input id="composer-date" type="text" value="${escapeHtml(state.composerDate)}" class="field-input px-2.5 py-1.5 text-xs font-mono-num w-[130px]" />
+                  </div>
+                ` : ''}
+
+                <div>
+                  <label class="text-[11px] font-medium block mb-1" style="color:var(--text-muted)">Registro clínico (texto livre)</label>
+                  <textarea id="composer-textarea" rows="${isMobile ? 7 : 11}"
+                    placeholder="${state.composerMode === 'avaliação'
+                      ? 'Queixa principal, histórico, achados, objetivos e conduta...'
+                      : 'Descreva como o Paciente chegou, conduta aplicada, resposta e plano para a próxima Consulta...'}"
+                    class="field-input w-full p-3 text-[13px] leading-relaxed">${escapeHtml(state.composerDraft)}</textarea>
+                </div>
+              </div>
+
+              <div class="px-4 py-3 border-t flex items-center justify-end gap-2" style="border-color:var(--border)">
+                <button data-close-composer class="btn-secondary px-3 py-1.5 text-xs">Cancelar</button>
+                <button id="save-composer-btn" class="btn-primary px-4 py-1.5 text-xs inline-flex items-center gap-1.5">
+                  ${ICONS.check} Salvar ${state.composerMode === 'avaliação' ? 'Avaliação' : 'Evolução'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      })() : '';
+
+      const rightWorkspace = `
+        <div class="flex-1 min-w-0 ${isMobile ? 'p-3' : 'p-6'} space-y-4">
+          ${isMobile ? leftDossier : ''}
+
+          <!-- Workspace Tabs -->
+          <div class="flex items-center justify-between gap-2 border-b pb-2" style="border-color:var(--border)">
+            <div class="flex items-center gap-1">
+              ${[
+                { id: 'prontuario', label: 'Prontuário', badge: pendingClin.length },
+                { id: 'consultas', label: 'Consultas', badge: 0 },
+                { id: 'financeiro', label: 'Financeiro', badge: pendingCb.length }
+              ].map(t => `
+                <button data-set-tab="${t.id}" class="px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5"
+                  style="${state.activeTab === t.id ? 'background:var(--surface-2);color:var(--text);font-weight:600' : 'color:var(--text-muted)'}">
+                  ${t.label}
+                  ${t.badge > 0 ? `<span class="font-mono-num px-1.5 rounded-full text-[10px] font-bold badge-warn">${t.badge}</span>` : ''}
+                </button>
+              `).join('')}
+            </div>
+            ${!isMobile ? `<button data-open-composer="avaliação" class="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1">${ICONS.plus} Avaliação avulsa</button>` : ''}
+          </div>
+
+          ${state.activeTab === 'prontuario' ? `
+            ${renderProntuarioFilterBar(patient)}
+            ${renderTimelineList(patient, false)}
+          ` : ''}
+          ${state.activeTab === 'consultas' ? renderConsultasTab(patient) : ''}
+          ${state.activeTab === 'financeiro' ? `
+            <div class="surface-card p-4">
+              <h3 class="text-sm font-semibold mb-1">Histórico de Cobranças</h3>
+              ${renderCobrancasList(patient)}
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      const content = `
+        <div class="${isMobile ? '' : 'flex min-h-[calc(100vh-56px)]'} relative">
+          ${!isMobile ? leftDossier : ''}
+          ${rightWorkspace}
+        </div>
+        ${composerDrawer}
+      `;
+
+      return renderShell(content, topCta);
+    }
+
+    // =========================================================================
+    // VARIANT C — BRIEFING ENTRE ATENDIMENTOS + EDITOR FOCADO SPLIT-SCREEN
+    // =========================================================================
+    function renderVariantC() {
+      const patient = getPatient();
+      const isMobile = state.viewport === 'mobile';
+      const pendingClin = getPendingClinicalConsultas(patient);
+      const pendingCb = getPendingCobrancas(patient);
+      const totalAberto = pendingCb.reduce((s, c) => s + c.valor, 0);
+      const activePk = patient.pacotes.find(pk => pk.status === 'ativo');
+      const nextConsulta = patient.consultas.filter(c => c.status === 'agendada').slice(-1)[0] || null;
+      const firstPending = pendingClin[0] || null;
+      const lastEval = getLastAvaliacao(patient);
+      const recentEvs = getRecentEvolucoes(patient, 2);
+
+      // DEDICATED FOCUSED SPLIT-SCREEN EDITOR MODE (Reference Left | Clean Editor Right)
+      if (state.composerOpen) {
+        const c = state.composerConsultaId ? patient.consultas.find(x => x.id === state.composerConsultaId) : null;
+        const editorHtml = `
+          <div class="${isMobile ? 'flex flex-col h-full' : 'min-h-[calc(100vh-56px)] flex flex-col'}">
+            <!-- Focused Editor Header -->
+            <div class="px-4 py-3 border-b flex items-center justify-between gap-3" style="background:var(--surface);border-color:var(--border)">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <button data-close-composer class="btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1">${ICONS.back} Voltar</button>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold truncate">
+                    ${state.composerMode === 'avaliação' ? 'Nova Avaliação' : 'Nova Evolução'} · ${escapeHtml(patient.nome)}
+                  </div>
+                  <div class="text-[11px] font-mono-num" style="color:var(--text-muted)">
+                    ${c ? `Consulta ${c.data} às ${c.hora} (${c.modalidade})` : `Data: ${state.composerDate}`}
+                  </div>
+                </div>
+              </div>
+              <button id="save-composer-btn" class="btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0">
+                ${ICONS.check} Salvar <span class="hidden sm:inline opacity-70 font-mono-num text-[10px]">Ctrl+↵</span>
+              </button>
+            </div>
+
+            <!-- Split Reference | Editor -->
+            <div class="flex-1 ${isMobile ? 'flex flex-col overflow-y-auto' : 'grid grid-cols-12'}">
+              <!-- Reference Pane -->
+              <div class="${isMobile ? 'border-b' : 'col-span-5 border-r overflow-y-auto'} p-4 space-y-3" style="background:var(--surface-2);border-color:var(--border)">
+                ${isMobile ? `
+                  <button id="toggle-mobile-ref" class="w-full flex items-center justify-between text-xs font-semibold">
+                    <span>Contexto clínico (Última Evolução & Avaliação)</span>
+                    <span>${state.mobileRefExpanded ? ICONS.chevronUp : ICONS.chevronDown}</span>
+                  </button>
+                ` : `<div class="text-[11px] font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Referência clínica do Paciente</div>`}
+
+                ${(!isMobile || state.mobileRefExpanded) ? `
+                  <div class="space-y-3">
+                    ${recentEvs.length ? recentEvs.map((ev, idx) => `
+                      <div class="surface-card p-3">
+                        <div class="flex items-center justify-between text-[11px] mb-1.5">
+                          <span class="font-semibold">${idx === 0 ? 'Última Evolução' : 'Evolução anterior'}</span>
+                          <span class="font-mono-num" style="color:var(--text-muted)">${ev.data}</span>
+                        </div>
+                        <div class="text-xs leading-relaxed">${escapeHtml(ev.texto).replace(/\n/g, '<br>')}</div>
+                      </div>
+                    `).join('') : ''}
+
+                    ${lastEval ? `
+                      <div class="surface-card p-3 border-l-[3px]" style="border-left-color:var(--accent-soft-fg)">
+                        <div class="flex items-center justify-between text-[11px] mb-1.5">
+                          <span class="font-semibold" style="color:var(--accent-soft-fg)">Última Avaliação</span>
+                          <span class="font-mono-num" style="color:var(--text-muted)">${lastEval.data}</span>
+                        </div>
+                        <div class="text-xs leading-relaxed">${escapeHtml(lastEval.texto).replace(/\n/g, '<br>')}</div>
+                      </div>
+                    ` : `<div class="text-xs" style="color:var(--text-muted)">Primeira passagem clínica deste Paciente.</div>`}
+                  </div>
+                ` : ''}
+              </div>
+
+              <!-- Clean Distraction-Free Editor Pane -->
+              <div class="${isMobile ? 'p-4 flex-1' : 'col-span-7 p-6 flex flex-col'}" style="background:var(--surface)">
+                ${!c ? `
+                  <div class="mb-3 flex items-center gap-2">
+                    <label class="text-xs font-medium" style="color:var(--text-muted)">Data:</label>
+                    <input id="composer-date" type="text" value="${escapeHtml(state.composerDate)}" class="field-input px-2.5 py-1 text-xs font-mono-num w-[120px]" />
+                  </div>
+                ` : ''}
+                <textarea id="composer-textarea" rows="${isMobile ? 10 : 16}"
+                  placeholder="${state.composerMode === 'avaliação'
+                    ? 'Queixa principal, histórico, achados, objetivos e conduta inicial...'
+                    : 'Escreva a Evolução desta Consulta...\n\nDica: use Ctrl+Enter para salvar rapidamente.'}"
+                  class="field-input w-full flex-1 p-4 text-sm leading-relaxed resize-none">${escapeHtml(state.composerDraft)}</textarea>
+              </div>
+            </div>
+          </div>
+        `;
+        return renderShell(editorHtml, '');
+      }
+
+      const topCta = `
+        <button data-open-composer="avaliação" class="btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1">
+          ${ICONS.plus} ${isMobile ? 'Aval.' : 'Nova Avaliação'}
+        </button>
+      `;
+
+      const content = `
+        <div class="${isMobile ? 'p-3' : 'max-w-[1120px] mx-auto px-6 py-5'} space-y-5">
+          <!-- HIGH-CONTRAST BRIEFING BANNER (Between-Appointments Cockpit) -->
+          <section class="rounded-xl p-4 sm:p-5 border" style="background:var(--hero-bg);color:var(--hero-fg);border-color:var(--hero-border)">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[11px] font-mono-num uppercase tracking-wider" style="color:var(--hero-muted)">Briefing do Paciente</span>
+                  <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/10 font-medium">${patient.modalidadeHabitual === 'domicílio' ? 'Domicílio' : 'Consultório'}</span>
+                </div>
+                <h1 class="text-lg sm:text-xl font-bold mt-1">${escapeHtml(patient.nome)}</h1>
+                <div class="mt-1.5 flex items-center flex-wrap gap-x-4 gap-y-1 text-xs" style="color:var(--hero-muted)">
+                  <span class="font-mono-num">${escapeHtml(patient.telefone)}</span>
+                  <button class="underline hover:text-white inline-flex items-center gap-1" onclick="showToast('Abriria rota no Maps/Waze')">${ICONS.mapPin} Abrir rota</button>
+                  ${nextConsulta ? `<span>Próxima: <strong class="text-white font-mono-num">${nextConsulta.data} ${nextConsulta.hora}</strong></span>` : ''}
+                </div>
+              </div>
+
+              <!-- Primary Between-Appointments Action -->
+              <div class="shrink-0 flex flex-wrap items-center gap-2">
+                ${firstPending ? `
+                  <button data-open-composer="${firstPending.tipo === 'avaliação' ? 'avaliação' : 'evolução'}" data-consulta-id="${firstPending.id}"
+                    class="px-4 py-2.5 rounded-lg text-xs font-semibold bg-amber-400 text-zinc-950 hover:bg-amber-300 transition inline-flex items-center gap-2 shadow-lg">
+                    ${ICONS.edit}
+                    <span>Escrever ${firstPending.tipo === 'avaliação' ? 'Avaliação' : 'Evolução'} (${firstPending.data})</span>
+                  </button>
+                ` : `
+                  <div class="px-3 py-2 rounded-lg text-xs bg-white/10 inline-flex items-center gap-1.5">
+                    <span class="text-emerald-400">${ICONS.check}</span> Prontuário em dia
+                  </div>
+                `}
+              </div>
+            </div>
+
+            <!-- Compact 3-Metric Strip inside Briefing -->
+            <div class="mt-4 pt-3.5 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs" style="border-color:var(--hero-border)">
+              <div class="flex items-center justify-between sm:block">
+                <span style="color:var(--hero-muted)">Pacote ativo</span>
+                <div class="sm:mt-0.5 font-mono-num font-semibold">
+                  ${activePk
+                    ? `${activePk.consumidas}/${activePk.total} consumidas · ${activePk.total - activePk.consumidas - activePk.reservadas} livres`
+                    : 'Sem Pacote ativo'}
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:block">
+                <span style="color:var(--hero-muted)">Pendências financeiras</span>
+                <div class="sm:mt-0.5 flex items-center gap-2">
+                  ${totalAberto > 0 ? `
+                    <span class="font-mono-num font-semibold text-amber-300">${formatBRL(totalAberto)}</span>
+                    <button data-toggle-cb="${pendingCb[0].id}" class="px-2 py-0.5 rounded text-[11px] font-medium bg-white/15 hover:bg-white/25 transition">Quitar 1 toque</button>
+                  ` : `<span class="text-emerald-300 font-medium">Nenhuma em aberto</span>`}
+                </div>
+              </div>
+              <div class="flex items-center justify-between sm:block">
+                <span style="color:var(--hero-muted)">Último registro clínico</span>
+                <div class="sm:mt-0.5 font-mono-num font-medium">
+                  ${patient.prontuario[0] ? `${patient.prontuario[0].tipo === 'avaliação' ? 'Avaliação' : 'Evolução'} · ${patient.prontuario[0].data}` : 'Ainda sem registro'}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Asymmetric 2/3 Prontuário + 1/3 Context Rail (no hidden tabs needed for packages/next appointments) -->
+          <div class="${isMobile ? 'space-y-4' : 'grid grid-cols-12 gap-5 items-start'}">
+            <!-- Left 2/3: Prontuário / Consultas sub-switch -->
+            <div class="${isMobile ? '' : 'col-span-8'} space-y-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1">
+                  ${[
+                    { id: 'prontuario', label: 'Prontuário' },
+                    { id: 'consultas', label: `Consultas (${patient.consultas.length})` },
+                    { id: 'financeiro', label: `Cobranças (${patient.cobrancas.length})` }
+                  ].map(t => `
+                    <button data-set-tab="${t.id}" class="px-3 py-1.5 rounded-md text-xs font-medium transition"
+                      style="${state.activeTab === t.id ? 'background:var(--accent);color:var(--accent-fg)' : 'color:var(--text-muted)'}">
+                      ${t.label}
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              ${state.activeTab === 'prontuario' ? `
+                ${renderProntuarioFilterBar(patient)}
+                ${renderTimelineList(patient, false)}
+              ` : ''}
+              ${state.activeTab === 'consultas' ? renderConsultasTab(patient) : ''}
+              ${state.activeTab === 'financeiro' ? `
+                <div class="surface-card p-4">
+                  <h3 class="text-sm font-semibold mb-1">Todas as Cobranças</h3>
+                  ${renderCobrancasList(patient)}
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Right 1/3: Slim Context Rail (Pacotes + Próximas Consultas + Cadastro) -->
+            <aside class="${isMobile ? '' : 'col-span-4'} space-y-3.5">
+              <!-- Pacotes -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between px-0.5">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Pacotes</h3>
+                  <button class="text-xs font-medium hover:underline" onclick="showToast('Abriria modal Novo Pacote')">+ Novo Pacote</button>
+                </div>
+                ${patient.pacotes.length
+                  ? patient.pacotes.map(pk => renderPackageCard(pk, true)).join('')
+                  : `<div class="surface-card p-3 text-xs" style="color:var(--text-muted)">Nenhum Pacote ativo.</div>`
+                }
+              </div>
+
+              <!-- Próximas Consultas -->
+              <div class="surface-card p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Próximas Consultas</h3>
+                  <button class="text-xs font-medium hover:underline" onclick="showToast('Abriria modal Nova Consulta')">+ Agendar</button>
+                </div>
+                ${patient.consultas.filter(c => c.status === 'agendada').length ? `
+                  <div class="space-y-2">
+                    ${patient.consultas.filter(c => c.status === 'agendada').map(c => `
+                      <div class="flex items-center justify-between text-xs py-1.5 border-b last:border-0" style="border-color:var(--border)">
+                        <span class="font-mono-num font-medium">${c.data} · ${c.hora}</span>
+                        ${modalityBadge(c.modalidade)}
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : `<div class="text-xs" style="color:var(--text-muted)">Nenhuma Consulta futura agendada.</div>`}
+              </div>
+
+              <!-- Cadastro resumo -->
+              <div class="surface-card p-3.5 space-y-2 text-xs">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider" style="color:var(--text-muted)">Cadastro</h3>
+                  <button class="text-[11px] hover:underline" style="color:var(--text-muted)" onclick="showToast('Abriria edição do Paciente')">Editar</button>
+                </div>
+                <div style="color:var(--text-muted)">${escapeHtml(patient.endereco)}</div>
+                <div class="p-2 rounded text-[11px]" style="background:var(--surface-2);color:var(--text-muted)">${escapeHtml(patient.observacoes)}</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      `;
+
+      return renderShell(content, topCta);
+    }
+
+    // =========================================================================
+    // RENDER & EVENT WIRING
+    // =========================================================================
+    function syncSwitcherBar() {
+      const vObj = VARIANTS.find(v => v.id === state.variant);
+      document.getElementById('sw-label').textContent = `${vObj.id} (${vObj.name})`;
+
+      const btnD = document.getElementById('sw-desktop');
+      const btnM = document.getElementById('sw-mobile');
+      btnD.className = `px-2 py-1 rounded-full text-[11px] font-medium transition ${state.viewport === 'desktop' ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-400 hover:text-white'}`;
+      btnM.className = `px-2 py-1 rounded-full text-[11px] font-medium transition ${state.viewport === 'mobile' ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-400 hover:text-white'}`;
+      document.getElementById('sw-theme').textContent = state.theme === 'dark' ? 'Escuro' : 'Claro';
+
+      const shell = document.getElementById('viewport-shell');
+      shell.className = state.viewport === 'mobile' ? 'mode-mobile' : 'mode-desktop';
+      document.getElementById('app-viewport').setAttribute('data-theme', state.theme);
+    }
+
+    function setVariant(newV) {
+      state.variant = newV;
+      state.composerOpen = false;
+      state.cbPopoverOpen = false;
+      state.editingEntryId = null;
+      state.confirmDeleteId = null;
+      const url = new URL(window.location);
+      url.searchParams.set('variant', newV);
+      window.history.replaceState({}, '', url);
+      render();
+    }
+
+    function cycleVariant(dir) {
+      const idx = VARIANTS.findIndex(v => v.id === state.variant);
+      const next = VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length];
+      setVariant(next.id);
+    }
+
+    function render() {
+      syncSwitcherBar();
+      const root = document.getElementById('app-viewport');
+      if (state.variant === 'A') root.innerHTML = renderVariantA();
+      else if (state.variant === 'B') root.innerHTML = renderVariantB();
+      else root.innerHTML = renderVariantC();
+      bindEvents();
+    }
+
+    function bindEvents() {
+      const root = document.getElementById('app-viewport');
+
+      const pSel = root.querySelector('#patient-switcher');
+      if (pSel) {
+        pSel.onchange = (e) => {
+          state.patientId = e.target.value;
+          state.activeTab = 'prontuario';
+          state.composerOpen = false;
+          state.cbPopoverOpen = false;
+          state.inlineDraft = '';
+          state.editingEntryId = null;
+          state.confirmDeleteId = null;
+          render();
+        };
+      }
+
+      const railTheme = root.querySelector('#rail-theme-btn');
+      if (railTheme) {
+        railTheme.onclick = () => {
+          state.theme = state.theme === 'light' ? 'dark' : 'light';
+          render();
+        };
+      }
+
+      root.querySelectorAll('[data-set-tab]').forEach(btn => {
+        btn.onclick = () => {
+          state.activeTab = btn.dataset.setTab;
+          render();
+        };
+      });
+
+      root.querySelectorAll('[data-filter-type]').forEach(btn => {
+        btn.onclick = () => {
+          state.filterType = btn.dataset.filterType;
+          render();
+        };
+      });
+
+      const searchInput = root.querySelector('#prontuario-search');
+      if (searchInput) {
+        searchInput.oninput = (e) => {
+          const pos = e.target.selectionStart;
+          state.searchQuery = e.target.value;
+          render();
+          const fresh = document.getElementById('prontuario-search');
+          if (fresh) { fresh.focus(); fresh.setSelectionRange(pos, pos); }
+        };
+      }
+
+      root.querySelectorAll('[data-toggle-cb]').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          toggleCobranca(btn.dataset.toggleCb);
+        };
+      });
+
+      // Cobranças pendentes popover (Desktop hover/click) & bottom sheet (Mobile tap)
+      const cbTrigger = root.querySelector('#cb-pill-trigger');
+      const cbWrapper = root.querySelector('#cb-pill-wrapper');
+      if (cbTrigger && cbWrapper) {
+        cbTrigger.onclick = (e) => {
+          e.stopPropagation();
+          state.cbPopoverOpen = !state.cbPopoverOpen;
+          render();
+        };
+        if (state.viewport === 'desktop') {
+          cbWrapper.onmouseenter = () => {
+            clearTimeout(window._cbHoverTimer);
+            if (!state.cbPopoverOpen) {
+              state.cbPopoverOpen = true;
+              render();
+            }
+          };
+          cbWrapper.onmouseleave = () => {
+            window._cbHoverTimer = setTimeout(() => {
+              if (state.cbPopoverOpen) {
+                state.cbPopoverOpen = false;
+                render();
+              }
+            }, 180);
+          };
+        }
+      }
+      root.querySelectorAll('[data-close-cb-pop]').forEach(btn => {
+        btn.onclick = () => {
+          state.cbPopoverOpen = false;
+          if (btn.dataset.setTab) state.activeTab = btn.dataset.setTab;
+          render();
+        };
+      });
+      const cbBackdrop = root.querySelector('#cb-mobile-backdrop');
+      if (cbBackdrop) {
+        cbBackdrop.onclick = (e) => {
+          if (e.target === cbBackdrop) {
+            state.cbPopoverOpen = false;
+            render();
+          }
+        };
+      }
+
+      root.querySelectorAll('[data-open-composer]').forEach(btn => {
+        btn.onclick = () => openComposer(btn.dataset.openComposer, btn.dataset.consultaId || null);
+      });
+
+      root.querySelectorAll('[data-close-composer]').forEach(btn => {
+        btn.onclick = () => { state.composerOpen = false; render(); };
+      });
+
+      // Variant A inline composer
+      const inlineTa = root.querySelector('#inline-composer-textarea');
+      if (inlineTa) {
+        inlineTa.oninput = (e) => { state.inlineDraft = e.target.value; };
+        inlineTa.onkeydown = (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            const btn = root.querySelector('#save-inline-btn');
+            if (btn) btn.click();
+          }
+        };
+      }
+      const inlineDate = root.querySelector('#inline-date');
+      if (inlineDate) inlineDate.oninput = (e) => { state.composerDate = e.target.value; };
+
+      const saveInline = root.querySelector('#save-inline-btn');
+      if (saveInline) {
+        saveInline.onclick = () => {
+          saveNewEntry(saveInline.dataset.mode, saveInline.dataset.cid || null, state.inlineDraft, state.composerDate);
+        };
+      }
+
+      // Variant B / C composer
+      const compTa = root.querySelector('#composer-textarea');
+      if (compTa) {
+        compTa.oninput = (e) => { state.composerDraft = e.target.value; };
+        compTa.onkeydown = (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            const btn = root.querySelector('#save-composer-btn');
+            if (btn) btn.click();
+          }
+        };
+      }
+      const compDate = root.querySelector('#composer-date');
+      if (compDate) compDate.oninput = (e) => { state.composerDate = e.target.value; };
+
+      const saveComp = root.querySelector('#save-composer-btn');
+      if (saveComp) {
+        saveComp.onclick = () => {
+          saveNewEntry(state.composerMode, state.composerConsultaId, state.composerDraft, state.composerDate);
+        };
+      }
+
+      // Expandables
+      const tEvalA = root.querySelector('#toggle-eval-a');
+      if (tEvalA) tEvalA.onclick = () => { state.evalExpandedA = !state.evalExpandedA; render(); };
+      const tEvalB = root.querySelector('#toggle-eval-b');
+      if (tEvalB) tEvalB.onclick = () => { state.evalPinnedExpandedB = !state.evalPinnedExpandedB; render(); };
+      const tMobRef = root.querySelector('#toggle-mobile-ref');
+      if (tMobRef) tMobRef.onclick = () => { state.mobileRefExpanded = !state.mobileRefExpanded; render(); };
+
+      // Edit / Delete entries
+      root.querySelectorAll('[data-edit-entry]').forEach(btn => {
+        btn.onclick = () => {
+          const entry = getPatient().prontuario.find(e => e.id === btn.dataset.editEntry);
+          if (!entry) return;
+          state.editingEntryId = entry.id;
+          state.editingDraft = entry.texto;
+          state.confirmDeleteId = null;
+          render();
+        };
+      });
+      const editTa = root.querySelector('#edit-entry-textarea');
+      if (editTa) editTa.oninput = (e) => { state.editingDraft = e.target.value; };
+
+      root.querySelectorAll('[data-cancel-edit]').forEach(btn => {
+        btn.onclick = () => { state.editingEntryId = null; state.editingDraft = ''; render(); };
+      });
+      root.querySelectorAll('[data-save-edit]').forEach(btn => {
+        btn.onclick = () => saveEditEntry(btn.dataset.saveEdit);
+      });
+      root.querySelectorAll('[data-ask-delete]').forEach(btn => {
+        btn.onclick = () => { state.confirmDeleteId = btn.dataset.askDelete; render(); };
+      });
+      root.querySelectorAll('[data-cancel-delete]').forEach(btn => {
+        btn.onclick = () => { state.confirmDeleteId = null; render(); };
+      });
+      root.querySelectorAll('[data-confirm-delete]').forEach(btn => {
+        btn.onclick = () => deleteEntry(btn.dataset.confirmDelete);
+      });
+    }
+
+    // Switcher bar controls
+    document.getElementById('sw-prev').onclick = () => cycleVariant(-1);
+    document.getElementById('sw-next').onclick = () => cycleVariant(1);
+    document.getElementById('sw-desktop').onclick = () => { state.viewport = 'desktop'; render(); };
+    document.getElementById('sw-mobile').onclick = () => { state.viewport = 'mobile'; render(); };
+    document.getElementById('sw-theme').onclick = () => {
+      state.theme = state.theme === 'light' ? 'dark' : 'light';
+      render();
+    };
+
+    // Keyboard ← / → switching (never when typing in input/textarea/contenteditable)
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+      if (e.key === 'ArrowLeft') cycleVariant(-1);
+      if (e.key === 'ArrowRight') cycleVariant(1);
+    });
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>
