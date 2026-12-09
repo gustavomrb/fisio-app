@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Protótipo UI — Layout Geral, Navegação e Identidade Visual (Fisio App)</title>
+  <!--
+    PROTOTYPE (THROWAWAY):
+    Three authorial, non-generic UI variants of the global App Shell, Desktop Navigation,
+    and Visual Identity (Light + Dark modes, SVG icons, custom logo upload in Configurações),
+    switchable via ?variant=A|B|C and ← / → arrows.
+    Settled via grilling (Issue #12):
+      - Light + Dark mode (follows system by default, toggle in header + Configurações)
+      - Mobile: 3 core bottom tabs (Agenda, Pacientes, Financeiro) + Settings & Pendências in header + contextual CTA in top-right (no FAB)
+      - Contextual primary action per section (+ Nova Consulta / + Novo Paciente / + Novo Pacote)
+      - Custom logo upload in Configurações (client-side resized, stored in DB without object storage)
+    Variants compare Desktop Shell + Visual Identity:
+      - Variant A ("Nórdico / Editorial"): Unified Horizontal Topbar + warm mineral paper / deep charcoal, pine green + terracotta.
+      - Variant B ("Precisão Suíça"): Lean Fixed Left Sidebar (228px) + monochrome mineral gray / neutral graphite, restrained petroleum-emerald.
+      - Variant C ("Estúdio Contemporâneo"): Compact Icon Rail (64px) + crisp high-contrast ink, slate-blue + burnt-amber + mono numerals.
+    Issue: https://github.com/gustavomrb/fisio-app/issues/12
+  -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* ========================================================================
+       DESIGN TOKENS PER VARIANT × THEME (LIGHT / DARK)
+       ======================================================================== */
+
+    /* VARIANT A — Nórdico / Editorial (Topbar) */
+    #app-viewport[data-variant="A"][data-theme="light"] {
+      --bg: #F6F4EF;
+      --surface: #FFFFFF;
+      --surface-2: #F0EDE6;
+      --border: #E5E0D6;
+      --border-strong: #D5CEC0;
+      --text: #1C1B18;
+      --text-muted: #69655C;
+      --accent: #224B3B;
+      --accent-hover: #19392C;
+      --accent-fg: #FAF9F5;
+      --accent-soft: #E8F0EC;
+      --accent-soft-fg: #1F4737;
+      --dom-soft: #F7EAE4;
+      --dom-fg: #9D482B;
+      --dom-border: #EBD2C6;
+      --warn-soft: #FBF1DE;
+      --warn-fg: #8C5811;
+      --ok-soft: #E6F2EC;
+      --ok-fg: #1D5E44;
+      --hero-bg: #1F4134;
+      --hero-fg: #FAF8F3;
+      --hero-muted: rgba(250, 248, 243, 0.72);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --font-display: 'Newsreader', Georgia, serif;
+      --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+      --font-mono: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    #app-viewport[data-variant="A"][data-theme="dark"] {
+      --bg: #131412;
+      --surface: #1B1D1A;
+      --surface-2: #242723;
+      --border: #2C302B;
+      --border-strong: #3C423A;
+      --text: #F2F0EA;
+      --text-muted: #9D9A90;
+      --accent: #5FA687;
+      --accent-hover: #72B899;
+      --accent-fg: #0D1914;
+      --accent-soft: rgba(95, 166, 135, 0.14);
+      --accent-soft-fg: #8CCFB0;
+      --dom-soft: rgba(214, 122, 86, 0.15);
+      --dom-fg: #E99B7C;
+      --dom-border: rgba(214, 122, 86, 0.3);
+      --warn-soft: rgba(217, 158, 63, 0.16);
+      --warn-fg: #E7BC72;
+      --ok-soft: rgba(74, 169, 126, 0.16);
+      --ok-fg: #7DD3A8;
+      --hero-bg: #1E332A;
+      --hero-fg: #F4F2EC;
+      --hero-muted: rgba(244, 242, 236, 0.72);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --font-display: 'Newsreader', Georgia, serif;
+      --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+      --font-mono: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+
+    /* VARIANT B — Precisão Suíça (Sidebar) */
+    #app-viewport[data-variant="B"][data-theme="light"] {
+      --bg: #F5F6F7;
+      --surface: #FFFFFF;
+      --surface-2: #EFEFF1;
+      --border: #E4E5E8;
+      --border-strong: #D0D2D8;
+      --text: #111315;
+      --text-muted: #60646C;
+      --accent: #0F5C52;
+      --accent-hover: #0B473F;
+      --accent-fg: #FFFFFF;
+      --accent-soft: #E6F2F0;
+      --accent-soft-fg: #0D4F47;
+      --dom-soft: #F8EFE2;
+      --dom-fg: #8E5512;
+      --dom-border: #EAD6B9;
+      --warn-soft: #FEF3DC;
+      --warn-fg: #8C5308;
+      --ok-soft: #E7F5EE;
+      --ok-fg: #126342;
+      --hero-bg: #16191D;
+      --hero-fg: #F9FAFB;
+      --hero-muted: rgba(249, 250, 251, 0.68);
+      --radius: 10px;
+      --radius-sm: 7px;
+      --font-display: 'Inter', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+      --font-mono: 'Inter', system-ui, sans-serif;
+    }
+    #app-viewport[data-variant="B"][data-theme="dark"] {
+      --bg: #0E1012;
+      --surface: #15181B;
+      --surface-2: #1E2227;
+      --border: #252A30;
+      --border-strong: #353C45;
+      --text: #F2F4F7;
+      --text-muted: #8E95A0;
+      --accent: #2EA896;
+      --accent-hover: #3BBBA8;
+      --accent-fg: #071917;
+      --accent-soft: rgba(46, 168, 150, 0.14);
+      --accent-soft-fg: #67CFC0;
+      --dom-soft: rgba(217, 146, 56, 0.14);
+      --dom-fg: #EAB36B;
+      --dom-border: rgba(217, 146, 56, 0.28);
+      --warn-soft: rgba(217, 146, 56, 0.15);
+      --warn-fg: #EAB36B;
+      --ok-soft: rgba(52, 178, 123, 0.15);
+      --ok-fg: #6CE0A9;
+      --hero-bg: #1C2126;
+      --hero-fg: #F5F7FA;
+      --hero-muted: rgba(245, 247, 250, 0.65);
+      --radius: 10px;
+      --radius-sm: 7px;
+      --font-display: 'Inter', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+      --font-mono: 'Inter', system-ui, sans-serif;
+    }
+
+    /* VARIANT C — Estúdio Contemporâneo (Icon Rail) */
+    #app-viewport[data-variant="C"][data-theme="light"] {
+      --bg: #FAFAFA;
+      --surface: #FFFFFF;
+      --surface-2: #F2F2F3;
+      --border: #E6E6E8;
+      --border-strong: #CECED3;
+      --text: #141416;
+      --text-muted: #66666E;
+      --accent: #18181B;
+      --accent-hover: #2E2E33;
+      --accent-fg: #FFFFFF;
+      --accent-soft: #EDF2F7;
+      --accent-soft-fg: #2B4C6F;
+      --dom-soft: #FBF0E4;
+      --dom-fg: #9A4D0D;
+      --dom-border: #EDD4B8;
+      --warn-soft: #FEF2E4;
+      --warn-fg: #9A4D0D;
+      --ok-soft: #E9F5EE;
+      --ok-fg: #18623F;
+      --hero-bg: #18181B;
+      --hero-fg: #FAFAFA;
+      --hero-muted: rgba(250, 250, 250, 0.68);
+      --rail-bg: #141416;
+      --rail-fg: #A1A1AA;
+      --rail-active-bg: #27272A;
+      --rail-active-fg: #FFFFFF;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --font-display: 'DM Sans', system-ui, sans-serif;
+      --font-body: 'DM Sans', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+    #app-viewport[data-variant="C"][data-theme="dark"] {
+      --bg: #0A0A0C;
+      --surface: #121215;
+      --surface-2: #1B1B20;
+      --border: #232329;
+      --border-strong: #35353E;
+      --text: #F4F4F5;
+      --text-muted: #91919B;
+      --accent: #F4F4F5;
+      --accent-hover: #E4E4E7;
+      --accent-fg: #0E0E11;
+      --accent-soft: rgba(110, 155, 197, 0.16);
+      --accent-soft-fg: #93BCE2;
+      --dom-soft: rgba(226, 153, 75, 0.15);
+      --dom-fg: #EDB271;
+      --dom-border: rgba(226, 153, 75, 0.28);
+      --warn-soft: rgba(226, 153, 75, 0.16);
+      --warn-fg: #EDB271;
+      --ok-soft: rgba(74, 193, 134, 0.15);
+      --ok-fg: #75DFA9;
+      --hero-bg: #1A1A20;
+      --hero-fg: #FAFAFA;
+      --hero-muted: rgba(250, 250, 250, 0.66);
+      --rail-bg: #0E0E11;
+      --rail-fg: #71717A;
+      --rail-active-bg: #23232A;
+      --rail-active-fg: #FAFAFA;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --font-display: 'DM Sans', system-ui, sans-serif;
+      --font-body: 'DM Sans', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    /* Token utility bindings */
+    #app-viewport {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+    }
+    .t-display { font-family: var(--font-display); }
+    .t-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .t-surface { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+    .t-surface-2 { background: var(--surface-2); border-radius: var(--radius-sm); }
+    .t-border { border-color: var(--border); }
+    .t-muted { color: var(--text-muted); }
+    .t-btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-radius: var(--radius-sm);
+    }
+    .t-btn-primary:hover { background: var(--accent-hover); }
+    .t-btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: var(--radius-sm);
+    }
+    .t-btn-ghost:hover { background: var(--surface-2); color: var(--text); }
+    .t-btn-outline {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .t-btn-outline:hover { border-color: var(--border-strong); background: var(--surface-2); }
+    .t-input {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .t-input:focus { outline: none; border-color: var(--accent); }
+    .t-badge-cons {
+      background: var(--accent-soft);
+      color: var(--accent-soft-fg);
+    }
+    .t-badge-dom {
+      background: var(--dom-soft);
+      color: var(--dom-fg);
+      border: 1px solid var(--dom-border);
+    }
+    .t-badge-warn {
+      background: var(--warn-soft);
+      color: var(--warn-fg);
+    }
+    .t-badge-ok {
+      background: var(--ok-soft);
+      color: var(--ok-fg);
+    }
+    .t-hero {
+      background: var(--hero-bg);
+      color: var(--hero-fg);
+      border-radius: var(--radius);
+    }
+
+    /* Mobile Simulator Frame */
+    body.mobile-frame {
+      background: #0B0D10 !important;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 18px 12px 92px;
+      min-height: 100vh;
+    }
+    body.mobile-frame #app-viewport {
+      width: 390px;
+      height: calc(100vh - 110px);
+      min-height: 680px;
+      max-height: 844px;
+      overflow: hidden;
+      border-radius: 36px;
+      border: 7px solid #262930;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    body:not(.mobile-frame) #app-viewport {
+      min-height: 100vh;
+      padding-bottom: 72px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Responsive layout rules supporting simulated mobile frame */
+    body.mobile-frame .v-desktop-only { display: none !important; }
+    body.mobile-frame .v-mobile-only { display: flex !important; }
+    body.mobile-frame .v-split-grid { grid-template-columns: 1fr !important; }
+    body.mobile-frame .v-stats-grid { grid-template-columns: 1fr !important; }
+    body.mobile-frame .v-two-col { grid-template-columns: 1fr !important; }
+    body.mobile-frame .v-scroll-body { flex: 1; overflow-y: auto; padding-bottom: 84px; }
+
+    @media (max-width: 767px) {
+      body:not(.mobile-frame) .v-desktop-only { display: none !important; }
+      body:not(.mobile-frame) .v-mobile-only { display: flex !important; }
+      body:not(.mobile-frame) .v-split-grid { grid-template-columns: 1fr !important; }
+      body:not(.mobile-frame) .v-stats-grid { grid-template-columns: 1fr !important; }
+      body:not(.mobile-frame) .v-two-col { grid-template-columns: 1fr !important; }
+    }
+    @media (min-width: 768px) {
+      body:not(.mobile-frame) .v-mobile-only { display: none !important; }
+    }
+  </style>
+</head>
+<body class="antialiased m-0">
+  <div id="app-viewport" data-variant="A" data-theme="light">
+    <div id="shell-root" class="flex-1 flex flex-col min-h-0 h-full relative"></div>
+  </div>
+
+  <!-- Prototype Floating Switcher Bar -->
+  <div id="prototype-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 bg-[#121316]/95 text-white px-3 py-1.5 rounded-full shadow-2xl border border-white/15 backdrop-blur text-xs">
+    <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold uppercase tracking-wider text-[10px]">Protótipo</span>
+    <button onclick="cycleVariant(-1)" title="Variante anterior (←)" class="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center transition cursor-pointer font-semibold">←</button>
+    <div id="variant-label" class="px-2 font-medium whitespace-nowrap min-w-[215px] text-center"></div>
+    <button onclick="cycleVariant(1)" title="Próxima variante (→)" class="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center transition cursor-pointer font-semibold">→</button>
+    <div class="h-4 w-px bg-white/15 mx-0.5"></div>
+    <button id="theme-toggle-bar" onclick="toggleThemeQuick()" title="Alternar Claro / Escuro (D)" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer whitespace-nowrap"></button>
+    <button id="viewport-toggle" onclick="toggleViewport()" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer whitespace-nowrap"></button>
+    <button onclick="toggleStateLog()" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer whitespace-nowrap">Estado</button>
+  </div>
+
+  <!-- Live State Inspector -->
+  <div id="state-panel" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,520px)] bg-[#141518] text-slate-100 rounded-2xl border border-white/15 shadow-2xl p-4 text-xs">
+    <div class="flex items-center justify-between mb-2">
+      <span class="font-semibold text-amber-300">Estado em memória (compartilhado entre variantes)</span>
+      <button onclick="toggleStateLog()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+    </div>
+    <div id="state-summary" class="space-y-1.5 text-slate-300"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed top-4 right-4 z-50 bg-[#141518] text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border border-white/15 max-w-sm"></div>
+
+  <script>
+    // =========================================================================
+    // CRISP VECTOR ICONS (Lucide-style 1.75px stroke — zero emojis in app UI)
+    // =========================================================================
+    const ICONS = {
+      calendar: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+      users: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      wallet: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>`,
+      settings: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+      bell: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
+      plus: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>`,
+      sun: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+      moon: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+      mapPin: (cls = 'w-3.5 h-3.5') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+      check: (cls = 'w-3.5 h-3.5') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+      search: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+      x: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+      upload: (cls = 'w-4 h-4') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+      route: (cls = 'w-3.5 h-3.5') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>`,
+      package: (cls = 'w-3.5 h-3.5') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
+    };
+
+    // Sample minimal SVG logo (data URL) so the user can test custom logo in 1 click
+    const SAMPLE_LOGO_DATA_URL = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#224B3B"/><path d="M22 44V20h18M22 32h13" stroke="#FAF8F3" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="43" cy="41" r="4" fill="#D98A6C"/></svg>`
+    );
+
+    // =========================================================================
+    // SHARED STATE
+    // =========================================================================
+    const VARIANTS = [
+      { key: 'A', name: 'A · Nórdico / Topbar' },
+      { key: 'B', name: 'B · Suíço / Sidebar' },
+      { key: 'C', name: 'C · Estúdio / Icon Rail' },
+    ];
+
+    const state = {
+      variant: 'A',
+      themePref: 'system', // 'system' | 'light' | 'dark'
+      section: 'agenda', // 'agenda' | 'pacientes' | 'financeiro' | 'configuracoes'
+      agendaView: 'dia', // 'dia' | 'semana'
+      mobileFrame: false,
+      drawerOpen: null, // null | 'pendencias' | 'nova-consulta' | 'novo-paciente' | 'novo-pacote'
+      selectedConsultaId: 2,
+      searchQuery: '',
+      patientFilter: 'ativo',
+      consultorio: {
+        nome: 'Dra. Camila Rocha',
+        endereco: 'Av. Paulista, 1420 · Sala 804, Bela Vista',
+        logoDataUrl: null,
+        horarioInicio: '07:00',
+        horarioFim: '20:00',
+        duracaoAvaliacao: 60,
+        duracaoAcompanhamento: 50,
+        valorAvaliacaoConsultorio: 220,
+        valorAcompConsultorio: 180,
+        valorAvaliacaoDomicilio: 280,
+        valorAcompDomicilio: 230,
+      },
+      consultas: [
+        { id: 1, hora: '08:00', duracao: 50, turno: 'Manhã', dia: 'Ter', paciente: 'Helena Duarte', tipo: 'acompanhamento', modalidade: 'consultorio', local: 'Consultório', status: 'realizada', evolucaoPendente: true, cobranca: { id: 101, valor: 180, status: 'pendente', origem: 'Avulsa' } },
+        { id: 2, hora: '09:30', duracao: 50, turno: 'Manhã', dia: 'Ter', paciente: 'Roberto Nogueira', tipo: 'acompanhamento', modalidade: 'domicilio', local: 'Pinheiros · R. Mourato Coelho, 412', status: 'agendada', evolucaoPendente: false, cobranca: { id: 102, valor: 0, status: 'paga', origem: 'Pacote 4/10' } },
+        { id: 3, hora: '11:00', duracao: 60, turno: 'Manhã', dia: 'Ter', paciente: 'Mariana Tavares', tipo: 'avaliacao', modalidade: 'domicilio', local: 'Vila Madalena · R. Harmonia, 890', status: 'agendada', evolucaoPendente: false, cobranca: { id: 103, valor: 280, status: 'pendente', origem: 'Avulsa' } },
+        { id: 4, hora: '14:30', duracao: 50, turno: 'Tarde', dia: 'Ter', paciente: 'Carlos Eduardo Lima', tipo: 'acompanhamento', modalidade: 'consultorio', local: 'Consultório', status: 'agendada', evolucaoPendente: false, cobranca: { id: 104, valor: 180, status: 'pendente', origem: 'Avulsa' } },
+        { id: 5, hora: '16:00', duracao: 50, turno: 'Tarde', dia: 'Ter', paciente: 'Beatriz Menezes', tipo: 'acompanhamento', modalidade: 'consultorio', local: 'Consultório', status: 'realizada', evolucaoPendente: true, cobranca: { id: 105, valor: 0, status: 'paga', origem: 'Pacote 7/8' } },
+      ],
+      pacientes: [
+        { id: 1, nome: 'Helena Duarte', status: 'ativo', modalidadePadrao: 'consultorio', bairro: 'Bela Vista', pacote: null, ultimaConsulta: 'Hoje, 08:00', pendenteR$: 180 },
+        { id: 2, nome: 'Roberto Nogueira', status: 'ativo', modalidadePadrao: 'domicilio', bairro: 'Pinheiros', pacote: '4/10 Consultas', ultimaConsulta: 'Hoje, 09:30', pendenteR$: 0 },
+        { id: 3, nome: 'Mariana Tavares', status: 'ativo', modalidadePadrao: 'domicilio', bairro: 'Vila Madalena', pacote: null, ultimaConsulta: 'Hoje, 11:00', pendenteR$: 0 },
+        { id: 4, nome: 'Carlos Eduardo Lima', status: 'ativo', modalidadePadrao: 'consultorio', bairro: 'Jardins', pacote: null, ultimaConsulta: '04/12', pendenteR$: 180 },
+        { id: 5, nome: 'Beatriz Menezes', status: 'ativo', modalidadePadrao: 'consultorio', bairro: 'Paraíso', pacote: '7/8 Consultas', ultimaConsulta: 'Hoje, 16:00', pendenteR$: 0 },
+        { id: 6, nome: 'Sérgio Vasconcelos', status: 'inativo', modalidadePadrao: 'consultorio', bairro: 'Consolação', pacote: null, ultimaConsulta: '12/10', pendenteR$: 0 },
+      ],
+      cobrancasExtras: [
+        { id: 201, paciente: 'Roberto Nogueira', descricao: 'Pacote 10 Consultas (Domicílio)', valor: 2100, status: 'paga', dataPagamento: '02/12' },
+        { id: 202, paciente: 'Beatriz Menezes', descricao: 'Pacote 8 Consultas (Consultório)', valor: 1360, status: 'paga', dataPagamento: '01/12' },
+        { id: 203, paciente: 'Carlos Eduardo Lima', descricao: 'Consulta 04/12 (falta cobrada)', valor: 180, status: 'pendente', dataPagamento: null, realizadaOuFalta: true },
+      ],
+      lastAction: 'Protótipo inicializado',
+    };
+
+    const WEEK_MATRIX = {
+      days: ['Seg 07', 'Ter 08', 'Qua 09', 'Qui 10', 'Sex 11', 'Sáb 12', 'Dom 13'],
+      shifts: {
+        'Manhã': [
+          [{ hora: '08:30', pac: 'Beatriz M.', mod: 'c' }, { hora: '10:00', pac: 'Roberto N.', mod: 'd' }],
+          [{ hora: '08:00', pac: 'Helena D.', mod: 'c' }, { hora: '09:30', pac: 'Roberto N.', mod: 'd' }, { hora: '11:00', pac: 'Mariana T.', mod: 'd' }],
+          [{ hora: '09:00', pac: 'Carlos E.', mod: 'c' }],
+          [{ hora: '08:00', pac: 'Helena D.', mod: 'c' }, { hora: '09:30', pac: 'Roberto N.', mod: 'd' }],
+          [{ hora: '08:30', pac: 'Beatriz M.', mod: 'c' }, { hora: '10:30', pac: 'Mariana T.', mod: 'd' }],
+          [{ hora: '09:00', pac: 'Carlos E.', mod: 'c' }],
+          [],
+        ],
+        'Tarde': [
+          [{ hora: '14:00', pac: 'Helena D.', mod: 'c' }],
+          [{ hora: '14:30', pac: 'Carlos E.', mod: 'c' }, { hora: '16:00', pac: 'Beatriz M.', mod: 'c' }],
+          [{ hora: '15:00', pac: 'Mariana T.', mod: 'd' }, { hora: '17:00', pac: 'Helena D.', mod: 'c' }],
+          [{ hora: '14:30', pac: 'Carlos E.', mod: 'c' }],
+          [{ hora: '14:00', pac: 'Roberto N.', mod: 'd' }, { hora: '16:00', pac: 'Beatriz M.', mod: 'c' }],
+          [],
+          [],
+        ],
+        'Noite': [
+          [{ hora: '18:30', pac: 'Carlos E.', mod: 'c' }],
+          [],
+          [{ hora: '18:30', pac: 'Beatriz M.', mod: 'c' }],
+          [],
+          [],
+          [],
+          [],
+        ],
+      },
+    };
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function getResolvedTheme() {
+      if (state.themePref === 'light' || state.themePref === 'dark') return state.themePref;
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+
+    function getPendencias() {
+      const prontuario = state.consultas.filter(c => c.status === 'realizada' && c.evolucaoPendente);
+      const cobrancasConsultas = state.consultas
+        .filter(c => (c.status === 'realizada' || c.status === 'falta') && c.cobranca.status === 'pendente' && c.cobranca.valor > 0)
+        .map(c => ({ id: c.cobranca.id, source: 'consulta', paciente: c.paciente, descricao: `Consulta ${c.hora} (${c.tipo})`, valor: c.cobranca.valor }));
+      const cobrancasExtras = state.cobrancasExtras
+        .filter(cb => cb.status === 'pendente' && cb.realizadaOuFalta)
+        .map(cb => ({ id: cb.id, source: 'extra', paciente: cb.paciente, descricao: cb.descricao, valor: cb.valor }));
+      const cobrancas = [...cobrancasConsultas, ...cobrancasExtras];
+      return { prontuario, cobrancas, total: prontuario.length + cobrancas.length };
+    }
+
+    function getFinanceiroResumo() {
+      let recebido = 0, previsto = 0, emAberto = 0;
+      state.cobrancasExtras.forEach(cb => {
+        if (cb.status === 'paga') recebido += cb.valor;
+        if (cb.status === 'pendente') emAberto += cb.valor;
+      });
+      state.consultas.forEach(c => {
+        if (c.cobranca.valor <= 0) return;
+        if (c.cobranca.status === 'paga') recebido += c.cobranca.valor;
+        else if (c.status === 'agendada') previsto += c.cobranca.valor;
+        else if (c.status === 'realizada' || c.status === 'falta') emAberto += c.cobranca.valor;
+      });
+      return { recebido, previsto, emAberto };
+    }
+
+    function formatBRL(v) {
+      return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+    }
+
+    function getContextualCTA() {
+      if (state.section === 'agenda') return { label: 'Nova Consulta', shortLabel: 'Consulta', action: () => openDrawer('nova-consulta') };
+      if (state.section === 'pacientes') return { label: 'Novo Paciente', shortLabel: 'Paciente', action: () => openDrawer('novo-paciente') };
+      if (state.section === 'financeiro') return { label: 'Novo Pacote', shortLabel: 'Pacote', action: () => openDrawer('novo-pacote') };
+      return null;
+    }
+
+    function getMonogram() {
+      const words = state.consultorio.nome.replace(/^Dr[a]?\.\s*/i, '').trim().split(/\s+/);
+      return words.slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('') || 'FA';
+    }
+
+    function renderBrandMark(sizeCls = 'w-8 h-8') {
+      if (state.consultorio.logoDataUrl) {
+        return `<img src="${state.consultorio.logoDataUrl}" alt="Logo" class="${sizeCls} rounded-lg object-cover shrink-0 border t-border" />`;
+      }
+      return `<div class="${sizeCls} rounded-lg flex items-center justify-center font-semibold text-xs shrink-0 tracking-tight" style="background: var(--accent); color: var(--accent-fg);">${getMonogram()}</div>`;
+    }
+
+    // =========================================================================
+    // ACTIONS
+    // =========================================================================
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function setSection(sec) {
+      state.section = sec;
+      state.drawerOpen = null;
+      state.lastAction = `Navegou para ${sec}`;
+      render();
+    }
+
+    function setThemePref(pref) {
+      state.themePref = pref;
+      state.lastAction = `Tema definido para: ${pref}`;
+      render();
+    }
+
+    function toggleThemeQuick() {
+      const current = getResolvedTheme();
+      setThemePref(current === 'dark' ? 'light' : 'dark');
+    }
+
+    function openDrawer(name) {
+      state.drawerOpen = state.drawerOpen === name ? null : name;
+      render();
+    }
+
+    function triggerContextualCTA() {
+      const cta = getContextualCTA();
+      if (cta) cta.action();
+    }
+
+    function selectConsulta(id) {
+      state.selectedConsultaId = id;
+      render();
+    }
+
+    function marcarRealizada(id) {
+      const c = state.consultas.find(x => x.id === id);
+      if (!c) return;
+      c.status = c.status === 'realizada' ? 'agendada' : 'realizada';
+      if (c.status === 'realizada') c.evolucaoPendente = true;
+      state.lastAction = `Consulta de ${c.paciente} → ${c.status}`;
+      showToast(`Consulta de ${c.paciente} marcada como ${c.status}.`);
+      render();
+    }
+
+    function registrarEvolucaoRapida(id) {
+      const c = state.consultas.find(x => x.id === id);
+      if (!c) return;
+      c.evolucaoPendente = false;
+      state.lastAction = `Evolução registrada para ${c.paciente}`;
+      showToast(`Evolução de ${c.paciente} registrada.`);
+      render();
+    }
+
+    function quitarCobranca(id, source) {
+      if (source === 'consulta') {
+        const c = state.consultas.find(x => x.cobranca.id === id);
+        if (c) { c.cobranca.status = 'paga'; showToast(`Cobrança de ${c.paciente} quitada.`); }
+      } else {
+        const cb = state.cobrancasExtras.find(x => x.id === id);
+        if (cb) { cb.status = 'paga'; cb.dataPagamento = 'Hoje'; showToast(`Cobrança de ${cb.paciente} quitada.`); }
+      }
+      render();
+    }
+
+    function handleLogoUpload(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const size = 160;
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const minDim = Math.min(img.width, img.height);
+          const sx = (img.width - minDim) / 2;
+          const sy = (img.height - minDim) / 2;
+          ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+          state.consultorio.logoDataUrl = canvas.toDataURL('image/webp', 0.85);
+          state.lastAction = 'Logo redimensionado (160px) e aplicado';
+          showToast('Logo atualizado (redimensionado no navegador).');
+          render();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function applySampleLogo() {
+      state.consultorio.logoDataUrl = SAMPLE_LOGO_DATA_URL;
+      state.lastAction = 'Logo de exemplo aplicado';
+      showToast('Logo de exemplo aplicado no cabeçalho.');
+      render();
+    }
+
+    function removeLogo() {
+      state.consultorio.logoDataUrl = null;
+      state.lastAction = 'Logo removido (fallback para iniciais)';
+      showToast('Logo removido — usando iniciais do Consultório.');
+      render();
+    }
+
+    function criarConsultaMock(e) {
+      e.preventDefault();
+      const f = e.target;
+      const newId = Math.max(...state.consultas.map(c => c.id)) + 1;
+      const modalidade = f.modalidade.value;
+      const tipo = f.tipo.value;
+      const valor = tipo === 'avaliacao'
+        ? (modalidade === 'domicilio' ? state.consultorio.valorAvaliacaoDomicilio : state.consultorio.valorAvaliacaoConsultorio)
+        : (modalidade === 'domicilio' ? state.consultorio.valorAcompDomicilio : state.consultorio.valorAcompConsultorio);
+      state.consultas.push({
+        id: newId,
+        hora: f.hora.value || '17:30',
+        duracao: tipo === 'avaliacao' ? state.consultorio.duracaoAvaliacao : state.consultorio.duracaoAcompanhamento,
+        turno: parseInt((f.hora.value || '17:30').split(':')[0], 10) < 12 ? 'Manhã' : 'Tarde',
+        dia: 'Ter',
+        paciente: f.paciente.value,
+        tipo,
+        modalidade,
+        local: modalidade === 'domicilio' ? 'Domicílio (endereço do Paciente)' : 'Consultório',
+        status: 'agendada',
+        evolucaoPendente: false,
+        cobranca: { id: 300 + newId, valor, status: 'pendente', origem: 'Avulsa' },
+      });
+      state.consultas.sort((a, b) => a.hora.localeCompare(b.hora));
+      state.selectedConsultaId = newId;
+      state.drawerOpen = null;
+      showToast(`Consulta agendada para ${f.paciente.value}.`);
+      render();
+    }
+
+    function criarPacienteMock(e) {
+      e.preventDefault();
+      const f = e.target;
+      state.pacientes.unshift({
+        id: Date.now(),
+        nome: f.nome.value.trim() || 'Novo Paciente',
+        status: 'ativo',
+        modalidadePadrao: f.modalidade.value,
+        bairro: f.bairro.value.trim() || 'Centro',
+        pacote: null,
+        ultimaConsulta: 'Sem Consultas',
+        pendenteR$: 0,
+      });
+      state.drawerOpen = null;
+      showToast(`Paciente ${f.nome.value} cadastrado.`);
+      render();
+    }
+
+    function criarPacoteMock(e) {
+      e.preventDefault();
+      const f = e.target;
+      const qtd = Number(f.qtd.value) || 8;
+      const valor = Number(f.valor.value) || 1440;
+      state.cobrancasExtras.unshift({
+        id: Date.now(),
+        paciente: f.paciente.value,
+        descricao: `Pacote ${qtd} Consultas`,
+        valor,
+        status: 'pendente',
+        dataPagamento: null,
+        realizadaOuFalta: true,
+      });
+      state.drawerOpen = null;
+      showToast(`Pacote de ${qtd} Consultas criado para ${f.paciente.value}.`);
+      render();
+    }
+
+    function salvarConfiguracoes(e) {
+      e.preventDefault();
+      const f = e.target;
+      state.consultorio.nome = f.nome.value;
+      state.consultorio.endereco = f.endereco.value;
+      state.consultorio.horarioInicio = f.horarioInicio.value;
+      state.consultorio.horarioFim = f.horarioFim.value;
+      state.consultorio.duracaoAvaliacao = Number(f.duracaoAvaliacao.value);
+      state.consultorio.duracaoAcompanhamento = Number(f.duracaoAcompanhamento.value);
+      state.consultorio.valorAvaliacaoConsultorio = Number(f.valorAvaliacaoConsultorio.value);
+      state.consultorio.valorAcompConsultorio = Number(f.valorAcompConsultorio.value);
+      state.consultorio.valorAvaliacaoDomicilio = Number(f.valorAvaliacaoDomicilio.value);
+      state.consultorio.valorAcompDomicilio = Number(f.valorAcompDomicilio.value);
+      showToast('Preferências do Consultório salvas.');
+      render();
+    }
+
+    // =========================================================================
+    // SECTION VIEWS
+    // =========================================================================
+    function renderAgendaContent() {
+      const proxima = state.consultas.find(c => c.status === 'agendada') || state.consultas[0];
+      const selected = state.consultas.find(c => c.id === state.selectedConsultaId) || proxima;
+      const domicilios = state.consultas.filter(c => c.modalidade === 'domicilio' && c.status !== 'cancelada');
+      const manha = state.consultas.filter(c => c.turno === 'Manhã');
+      const tarde = state.consultas.filter(c => c.turno === 'Tarde');
+
+      const renderCard = (c) => {
+        const isSel = selected && selected.id === c.id;
+        return `
+          <div onclick="selectConsulta(${c.id})" class="p-3.5 cursor-pointer transition t-surface" style="${isSel ? 'border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent);' : ''}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-baseline gap-3 min-w-0">
+                <div class="text-sm font-semibold t-mono ${c.status === 'realizada' ? 'line-through t-muted' : ''}">${c.hora}</div>
+                <div class="min-w-0">
+                  <div class="font-semibold text-sm truncate">${c.paciente}</div>
+                  <div class="text-xs t-muted truncate mt-0.5">${c.local} · <span class="t-mono">${c.duracao}min</span></div>
+                </div>
+              </div>
+              <span class="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-md ${c.modalidade === 'domicilio' ? 't-badge-dom' : 't-badge-cons'}">
+                ${c.modalidade === 'domicilio' ? 'Domicílio' : 'Consultório'}
+              </span>
+            </div>
+            <div class="mt-2.5 pt-2 border-t t-border flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-[11px] t-muted">
+                <span class="capitalize">${c.tipo}</span>
+                <span>·</span>
+                <span>${c.cobranca.origem}</span>
+                ${c.evolucaoPendente ? `<span class="font-semibold" style="color: var(--warn-fg);">· Evolução pendente</span>` : ''}
+              </div>
+              <button onclick="event.stopPropagation(); marcarRealizada(${c.id})" class="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-md transition cursor-pointer ${c.status === 'realizada' ? 't-badge-ok' : 't-btn-outline'}">
+                ${ICONS.check('w-3 h-3')}<span>${c.status === 'realizada' ? 'Realizada' : 'Concluir'}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      };
+
+      const renderWeekMatrix = () => `
+        <div class="t-surface overflow-x-auto">
+          <div class="min-w-[720px]">
+            <div class="grid grid-cols-[72px_repeat(7,1fr)] border-b t-border text-[11px] font-semibold t-muted">
+              <div class="p-2.5">Turno</div>
+              ${WEEK_MATRIX.days.map((d, idx) => `<div class="p-2.5 border-l t-border ${idx === 1 ? 'font-bold' : ''}" style="${idx === 1 ? 'color: var(--text); background: var(--surface-2);' : ''}">${d}</div>`).join('')}
+            </div>
+            ${Object.entries(WEEK_MATRIX.shifts).map(([turno, cols]) => `
+              <div class="grid grid-cols-[72px_repeat(7,1fr)] border-b last:border-b-0 t-border">
+                <div class="p-2.5 text-[11px] font-semibold t-muted">${turno}</div>
+                ${cols.map((items, idx) => `
+                  <div class="p-1.5 border-l t-border space-y-1 min-h-[76px]" style="${idx === 1 ? 'background: var(--surface-2);' : ''}">
+                    ${items.map(it => `
+                      <div class="px-2 py-1 rounded-md text-[11px] leading-tight ${it.mod === 'd' ? 't-badge-dom' : 't-badge-cons'}">
+                        <div class="font-semibold t-mono text-[10px] opacity-80">${it.hora}</div>
+                        <div class="truncate font-medium">${it.pac}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `).join('')}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        <p class="text-[11px] t-muted">Dica: alterne entre as variantes A (Topbar), B (Sidebar) e C (Icon Rail) com <strong>← / →</strong> para sentir quanto espaço horizontal a Matriz Semanal ganha em cada shell.</p>
+      `;
+
+      return `
+        <div class="space-y-4">
+          <!-- Controls bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="inline-flex items-center p-0.5 t-surface text-xs font-medium">
+                <button onclick="state.agendaView='dia'; render();" class="px-3 py-1 rounded-md cursor-pointer transition" style="${state.agendaView === 'dia' ? 'background: var(--accent); color: var(--accent-fg);' : 'color: var(--text-muted);'}">Dia</button>
+                <button onclick="state.agendaView='semana'; render();" class="px-3 py-1 rounded-md cursor-pointer transition" style="${state.agendaView === 'semana' ? 'background: var(--accent); color: var(--accent-fg);' : 'color: var(--text-muted);'}">Semana</button>
+                <button onclick="showToast('Visão Mês (validada na Agenda)')" class="px-3 py-1 rounded-md cursor-pointer t-muted">Mês</button>
+              </div>
+              <span class="text-xs font-medium t-muted">Terça, 08 Dez</span>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs">
+              <span class="px-2.5 py-1 rounded-md font-medium" style="background: var(--surface-2);">Todas</span>
+              <span class="px-2.5 py-1 rounded-md t-muted">Consultório</span>
+              <span class="px-2.5 py-1 rounded-md t-muted">Domicílio</span>
+            </div>
+          </div>
+
+          ${state.agendaView === 'semana' ? renderWeekMatrix() : `
+            <div class="grid grid-cols-1 lg:grid-cols-[1fr_336px] gap-4 v-split-grid items-start">
+              <div class="space-y-4">
+                ${proxima ? `
+                  <div class="p-4 t-hero">
+                    <div class="flex items-center justify-between gap-2 text-[11px] font-medium" style="color: var(--hero-muted);">
+                      <span class="t-mono">PRÓXIMA CONSULTA · ${proxima.hora}</span>
+                      <span class="inline-flex items-center gap-1">${ICONS.mapPin('w-3 h-3')}${proxima.modalidade === 'domicilio' ? 'Domicílio' : 'Consultório'}</span>
+                    </div>
+                    <div class="mt-2 flex items-center justify-between gap-3">
+                      <div class="min-w-0">
+                        <div class="text-lg font-semibold t-display truncate">${proxima.paciente}</div>
+                        <div class="text-xs truncate mt-0.5" style="color: var(--hero-muted);">${proxima.local}</div>
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        ${proxima.modalidade === 'domicilio' ? `<button onclick="showToast('Abrindo rota no Google Maps / Waze...')" class="px-2.5 py-1.5 rounded-md text-xs font-medium cursor-pointer" style="background: rgba(255,255,255,0.14); color: var(--hero-fg);">Rota</button>` : ''}
+                        <button onclick="marcarRealizada(${proxima.id})" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-white text-neutral-900 text-xs font-semibold cursor-pointer">${ICONS.check('w-3.5 h-3.5')}Realizada</button>
+                      </div>
+                    </div>
+                  </div>
+                ` : ''}
+
+                ${domicilios.length ? `
+                  <div class="px-3.5 py-2.5 rounded-lg text-xs flex items-center justify-between gap-2 t-badge-dom">
+                    <span class="inline-flex items-center gap-2 truncate">${ICONS.route('w-3.5 h-3.5 shrink-0')}<span class="truncate"><strong>Rota domicílios:</strong> ${domicilios.map(d => `${d.hora} ${d.local.split('·')[0].trim()}`).join(' → ')}</span></span>
+                    <span class="shrink-0 font-semibold t-mono">${domicilios.length}</span>
+                  </div>
+                ` : ''}
+
+                <div class="space-y-2">
+                  <div class="text-[11px] font-semibold uppercase tracking-wider t-muted px-0.5">Manhã · ${manha.length}</div>
+                  <div class="space-y-2">${manha.map(renderCard).join('')}</div>
+                </div>
+
+                <div class="space-y-2">
+                  <div class="text-[11px] font-semibold uppercase tracking-wider t-muted px-0.5">Tarde · ${tarde.length}</div>
+                  <div class="space-y-2">${tarde.map(renderCard).join('')}</div>
+                </div>
+              </div>
+
+              <!-- Split Pane Details (Desktop) -->
+              ${selected ? `
+                <aside class="v-desktop-only flex-col gap-3.5 p-4 t-surface sticky top-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="text-xs t-muted t-mono">${selected.hora} · ${selected.duracao} min · <span class="capitalize font-sans">${selected.tipo}</span></div>
+                      <h3 class="text-base font-semibold mt-0.5 t-display">${selected.paciente}</h3>
+                    </div>
+                    <span class="text-[11px] font-medium px-2 py-0.5 rounded-md capitalize ${selected.status === 'realizada' ? 't-badge-ok' : 't-surface-2'}">${selected.status}</span>
+                  </div>
+                  <div class="text-xs t-surface-2 p-3 space-y-1.5">
+                    <div class="flex justify-between gap-2"><span class="t-muted">Modalidade</span><span class="font-medium">${selected.modalidade === 'domicilio' ? 'Domicílio' : 'Consultório'}</span></div>
+                    <div class="flex justify-between gap-2"><span class="t-muted">Local</span><span class="font-medium text-right truncate">${selected.local}</span></div>
+                    <div class="flex justify-between gap-2"><span class="t-muted">Cobrança</span><span class="font-medium t-mono">${selected.cobranca.origem}${selected.cobranca.valor ? ` · ${formatBRL(selected.cobranca.valor)}` : ''}</span></div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button onclick="marcarRealizada(${selected.id})" class="px-3 py-2 text-xs font-medium cursor-pointer transition t-btn-primary">
+                      ${selected.status === 'realizada' ? 'Voltar p/ agendada' : 'Marcar realizada'}
+                    </button>
+                    <button onclick="showToast('Remarcação in-place aberta')" class="px-3 py-2 text-xs font-medium cursor-pointer transition t-btn-outline">Remarcar</button>
+                  </div>
+                  <div class="pt-3 border-t t-border">
+                    <div class="text-[11px] font-semibold uppercase tracking-wider t-muted mb-1.5">Última Evolução no Prontuário</div>
+                    <p class="text-xs t-muted leading-relaxed">Boa resposta à mobilização escapular e fortalecimento de manguito. Sem dor ao elevar acima de 120°. Seguir progressão de carga na próxima Consulta.</p>
+                  </div>
+                </aside>
+              ` : ''}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderPacientesContent() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = state.pacientes.filter(p =>
+        (state.patientFilter === 'todos' || p.status === state.patientFilter) &&
+        (!q || p.nome.toLowerCase().includes(q) || p.bairro.toLowerCase().includes(q))
+      );
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="relative w-full sm:w-72">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 t-muted">${ICONS.search('w-3.5 h-3.5')}</span>
+              <input type="search" value="${state.searchQuery}" oninput="state.searchQuery = this.value; render();" placeholder="Buscar Paciente ou bairro..." class="w-full pl-9 pr-3 py-2 text-xs t-input" />
+            </div>
+            <div class="flex items-center gap-1 text-xs">
+              ${['ativo', 'inativo', 'todos'].map(f => `
+                <button onclick="state.patientFilter='${f}'; render();" class="px-3 py-1.5 rounded-md font-medium capitalize cursor-pointer" style="${state.patientFilter === f ? 'background: var(--accent); color: var(--accent-fg);' : 'color: var(--text-muted);'}">${f === 'todos' ? 'Todos' : f + 's'}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 v-two-col">
+            ${filtered.map(p => `
+              <div onclick="showToast('Abrindo Prontuário de ${p.nome}...')" class="p-4 cursor-pointer transition t-surface">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-full t-surface-2 font-semibold text-xs flex items-center justify-center shrink-0">
+                      ${p.nome.split(' ').slice(0,2).map(n => n[0]).join('')}
+                    </div>
+                    <div class="min-w-0">
+                      <div class="font-semibold text-sm truncate">${p.nome}</div>
+                      <div class="text-xs t-muted truncate">${p.bairro} · Última: ${p.ultimaConsulta}</div>
+                    </div>
+                  </div>
+                  <span class="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-md ${p.modalidadePadrao === 'domicilio' ? 't-badge-dom' : 't-badge-cons'}">
+                    ${p.modalidadePadrao === 'domicilio' ? 'Domicílio' : 'Consultório'}
+                  </span>
+                </div>
+                <div class="mt-3 pt-2.5 border-t t-border flex items-center justify-between text-xs">
+                  <span class="inline-flex items-center gap-1.5 t-muted">${p.pacote ? `${ICONS.package('w-3.5 h-3.5')}<span>Pacote <strong style="color:var(--text);">${p.pacote}</strong></span>` : 'Consultas avulsas'}</span>
+                  ${p.pendenteR$ > 0 ? `<span class="font-semibold t-mono" style="color: var(--warn-fg);">Em aberto: ${formatBRL(p.pendenteR$)}</span>` : `<span class="font-medium" style="color: var(--ok-fg);">Em dia</span>`}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFinanceiroContent() {
+      const resumo = getFinanceiroResumo();
+      const allCobrancas = [
+        ...state.consultas.filter(c => c.cobranca.valor > 0).map(c => ({
+          id: c.cobranca.id, source: 'consulta', paciente: c.paciente,
+          descricao: `Consulta ${c.hora} (${c.tipo})`, valor: c.cobranca.valor,
+          status: c.cobranca.status, meta: c.status === 'agendada' ? 'Prevista' : 'Realizada',
+        })),
+        ...state.cobrancasExtras.map(cb => ({
+          id: cb.id, source: 'extra', paciente: cb.paciente, descricao: cb.descricao,
+          valor: cb.valor, status: cb.status, meta: cb.dataPagamento ? `Paga em ${cb.dataPagamento}` : 'Em aberto',
+        })),
+      ];
+
+      return `
+        <div class="space-y-4">
+          <div class="grid grid-cols-3 gap-3 v-stats-grid">
+            <div class="p-4 t-surface">
+              <div class="text-xs t-muted font-medium">Recebido (Dezembro)</div>
+              <div class="text-2xl font-semibold mt-1 t-mono" style="color: var(--ok-fg);">${formatBRL(resumo.recebido)}</div>
+            </div>
+            <div class="p-4 t-surface">
+              <div class="text-xs t-muted font-medium">Previsto no mês</div>
+              <div class="text-2xl font-semibold mt-1 t-mono">${formatBRL(resumo.previsto)}</div>
+            </div>
+            <div class="p-4 t-surface">
+              <div class="text-xs t-muted font-medium">Em aberto geral</div>
+              <div class="text-2xl font-semibold mt-1 t-mono" style="color: var(--warn-fg);">${formatBRL(resumo.emAberto)}</div>
+            </div>
+          </div>
+
+          <div class="p-4 t-surface">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-semibold">Cobranças</h3>
+              <span class="text-xs t-muted">Quitação integral em 1 toque</span>
+            </div>
+            <div class="divide-y t-border">
+              ${allCobrancas.map(cb => `
+                <div class="py-3 flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium truncate">${cb.paciente}</div>
+                    <div class="text-xs t-muted truncate">${cb.descricao} · ${cb.meta}</div>
+                  </div>
+                  <div class="flex items-center gap-2.5 shrink-0">
+                    <span class="text-sm font-semibold t-mono">${formatBRL(cb.valor)}</span>
+                    ${cb.status === 'pendente'
+                      ? `<button onclick="quitarCobranca(${cb.id}, '${cb.source}')" class="px-2.5 py-1 text-xs font-medium cursor-pointer t-btn-primary">Quitar</button>`
+                      : `<span class="px-2 py-0.5 rounded-md text-[11px] font-medium t-badge-ok">Paga</span>`
+                    }
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderConfiguracoesContent() {
+      const c = state.consultorio;
+      return `
+        <form onsubmit="salvarConfiguracoes(event)" class="space-y-4 max-w-2xl">
+          <!-- Identidade e Logo -->
+          <div class="p-4 sm:p-5 space-y-4 t-surface">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">Identidade e Consultório</h3>
+                <p class="text-xs t-muted mt-0.5">Logo salvo direto no banco (redimensionado, sem storage externo).</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-4 pb-3 border-b t-border">
+              ${renderBrandMark('w-14 h-14')}
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium cursor-pointer t-btn-outline">
+                  ${ICONS.upload('w-3.5 h-3.5')}<span>Enviar logo</span>
+                  <input type="file" accept="image/*" onchange="handleLogoUpload(this)" class="hidden" />
+                </label>
+                <button type="button" onclick="applySampleLogo()" class="px-3 py-1.5 text-xs font-medium cursor-pointer t-btn-ghost">Testar logo exemplo</button>
+                ${c.logoDataUrl ? `<button type="button" onclick="removeLogo()" class="px-2.5 py-1.5 text-xs font-medium cursor-pointer t-muted hover:underline">Remover</button>` : ''}
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 v-two-col">
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Nome do Consultório / Profissional</span>
+                <input name="nome" value="${c.nome}" class="mt-1 w-full px-3 py-2 text-xs t-input" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Endereço do Consultório</span>
+                <input name="endereco" value="${c.endereco}" class="mt-1 w-full px-3 py-2 text-xs t-input" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Aparência (Tema Claro / Escuro / Sistema) -->
+          <div class="p-4 sm:p-5 space-y-3 t-surface">
+            <h3 class="text-sm font-semibold">Aparência</h3>
+            <div class="inline-flex items-center p-1 t-surface-2 gap-1 text-xs">
+              ${[['system', 'Sistema'], ['light', 'Claro'], ['dark', 'Escuro']].map(([val, label]) => `
+                <button type="button" onclick="setThemePref('${val}')" class="px-3.5 py-1.5 rounded-md font-medium cursor-pointer transition" style="${state.themePref === val ? 'background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.08);' : 'color: var(--text-muted);'}">${label}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Agenda e Durações -->
+          <div class="p-4 sm:p-5 space-y-3.5 t-surface">
+            <h3 class="text-sm font-semibold">Faixa horária e durações padrão</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Início</span>
+                <input type="time" name="horarioInicio" value="${c.horarioInicio}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Fim</span>
+                <input type="time" name="horarioFim" value="${c.horarioFim}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Avaliação (min)</span>
+                <input type="number" name="duracaoAvaliacao" value="${c.duracaoAvaliacao}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Acomp. (min)</span>
+                <input type="number" name="duracaoAcompanhamento" value="${c.duracaoAcompanhamento}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Valores padrão -->
+          <div class="p-4 sm:p-5 space-y-3.5 t-surface">
+            <h3 class="text-sm font-semibold">Valores padrão de Cobrança (R$)</h3>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Avaliação · Consultório</span>
+                <input type="number" name="valorAvaliacaoConsultorio" value="${c.valorAvaliacaoConsultorio}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Acompanhamento · Consultório</span>
+                <input type="number" name="valorAcompConsultorio" value="${c.valorAcompConsultorio}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Avaliação · Domicílio</span>
+                <input type="number" name="valorAvaliacaoDomicilio" value="${c.valorAvaliacaoDomicilio}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Acompanhamento · Domicílio</span>
+                <input type="number" name="valorAcompDomicilio" value="${c.valorAcompDomicilio}" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" />
+              </label>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between p-4 t-surface">
+            <div class="text-xs">
+              <div class="font-semibold">Acesso Google</div>
+              <div class="t-muted">camila.fisio@gmail.com</div>
+            </div>
+            <button type="submit" class="px-4 py-2 text-xs font-medium cursor-pointer t-btn-primary">Salvar preferências</button>
+          </div>
+        </form>
+      `;
+    }
+
+    function renderActiveSection() {
+      if (state.section === 'agenda') return renderAgendaContent();
+      if (state.section === 'pacientes') return renderPacientesContent();
+      if (state.section === 'financeiro') return renderFinanceiroContent();
+      return renderConfiguracoesContent();
+    }
+
+    const SECTION_META = {
+      agenda: { label: 'Agenda', subtitle: 'Consultório e atendimentos em domicílio' },
+      pacientes: { label: 'Pacientes', subtitle: 'Cadastro, Pacotes e Prontuário' },
+      financeiro: { label: 'Financeiro', subtitle: 'Receitas, Cobranças e Pacotes' },
+      configuracoes: { label: 'Configurações', subtitle: 'Consultório, tema, durações e valores padrão' },
+    };
+
+    // =========================================================================
+    // SHARED MOBILE CHROME (Settled: 3 bottom tabs + top-right contextual CTA)
+    // =========================================================================
+    function renderMobileChrome() {
+      const pend = getPendencias();
+      const meta = SECTION_META[state.section];
+      const cta = getContextualCTA();
+      const isDark = getResolvedTheme() === 'dark';
+
+      const header = `
+        <header class="v-mobile-only sticky top-0 z-20 border-b t-border px-3.5 py-2.5 items-center justify-between gap-2" style="background: var(--surface);">
+          <div class="flex items-center gap-2.5 min-w-0">
+            ${renderBrandMark('w-7 h-7')}
+            <div class="font-semibold text-base truncate t-display">${meta.label}</div>
+          </div>
+          <div class="flex items-center gap-1">
+            <button onclick="toggleThemeQuick()" title="Alternar tema" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost">
+              ${isDark ? ICONS.sun('w-4 h-4') : ICONS.moon('w-4 h-4')}
+            </button>
+            <button onclick="openDrawer('pendencias')" title="Pendências" class="relative h-8 px-2 flex items-center gap-1 text-xs font-semibold cursor-pointer rounded-md ${pend.total ? 't-badge-warn' : 't-btn-ghost'}">
+              ${ICONS.bell('w-3.5 h-3.5')}<span class="t-mono">${pend.total}</span>
+            </button>
+            <button onclick="setSection('configuracoes')" title="Configurações" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost" style="${state.section === 'configuracoes' ? 'background: var(--surface-2); color: var(--text);' : ''}">
+              ${ICONS.settings('w-4 h-4')}
+            </button>
+            ${cta ? `
+              <button onclick="triggerContextualCTA()" class="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium cursor-pointer t-btn-primary ml-0.5">
+                ${ICONS.plus('w-3.5 h-3.5')}<span>${cta.shortLabel}</span>
+              </button>
+            ` : ''}
+          </div>
+        </header>
+      `;
+
+      const bottomNav = `
+        <nav class="v-mobile-only z-20 border-t t-border px-2 py-1.5 items-center justify-around text-[11px] font-medium" style="background: var(--surface); position: ${state.mobileFrame ? 'absolute' : 'fixed'}; bottom: 0; left: 0; right: 0;">
+          ${[
+            ['agenda', ICONS.calendar('w-4 h-4'), 'Agenda'],
+            ['pacientes', ICONS.users('w-4 h-4'), 'Pacientes'],
+            ['financeiro', ICONS.wallet('w-4 h-4'), 'Financeiro'],
+          ].map(([id, icon, label]) => `
+            <button onclick="setSection('${id}')" class="flex-1 flex flex-col items-center gap-0.5 py-1 rounded-lg cursor-pointer transition" style="${state.section === id ? 'color: var(--accent); font-weight: 600;' : 'color: var(--text-muted);'}">
+              ${icon}<span>${label}</span>
+            </button>
+          `).join('')}
+        </nav>
+      `;
+
+      return { header, bottomNav };
+    }
+
+    // =========================================================================
+    // OVERLAYS (Pendências + Contextual Modals)
+    // =========================================================================
+    function renderOverlay() {
+      if (!state.drawerOpen) return '';
+      const pend = getPendencias();
+
+      if (state.drawerOpen === 'pendencias') {
+        return `
+          <div onclick="openDrawer(null)" class="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] flex justify-end">
+            <div onclick="event.stopPropagation()" class="w-full max-w-md h-full shadow-2xl p-5 flex flex-col overflow-y-auto border-l t-border" style="background: var(--surface); color: var(--text);">
+              <div class="flex items-center justify-between pb-3 border-b t-border">
+                <div>
+                  <h2 class="text-base font-semibold t-display">Pendências (${pend.total})</h2>
+                  <p class="text-xs t-muted">Independente do dia exibido na agenda</p>
+                </div>
+                <button onclick="openDrawer(null)" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost">${ICONS.x()}</button>
+              </div>
+              <div class="mt-4 space-y-5 flex-1">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wider t-muted mb-2">Prontuário pendente (${pend.prontuario.length})</div>
+                  ${pend.prontuario.length ? pend.prontuario.map(c => `
+                    <div class="p-3 mb-2 t-surface flex items-center justify-between gap-2">
+                      <div>
+                        <div class="text-xs font-semibold">${c.paciente}</div>
+                        <div class="text-[11px] t-muted">Hoje ${c.hora} · Consulta sem Evolução</div>
+                      </div>
+                      <button onclick="registrarEvolucaoRapida(${c.id})" class="px-2.5 py-1.5 text-[11px] font-medium cursor-pointer t-btn-primary">Registrar</button>
+                    </div>
+                  `).join('') : '<div class="text-xs t-muted t-surface-2 p-3">Nenhuma Evolução pendente.</div>'}
+                </div>
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wider t-muted mb-2">Cobranças pendentes (${pend.cobrancas.length})</div>
+                  ${pend.cobrancas.length ? pend.cobrancas.map(cb => `
+                    <div class="p-3 mb-2 t-surface flex items-center justify-between gap-2">
+                      <div>
+                        <div class="text-xs font-semibold">${cb.paciente} · <span class="t-mono">${formatBRL(cb.valor)}</span></div>
+                        <div class="text-[11px] t-muted">${cb.descricao}</div>
+                      </div>
+                      <button onclick="quitarCobranca(${cb.id}, '${cb.source}')" class="px-2.5 py-1.5 text-[11px] font-medium cursor-pointer t-btn-primary">Quitar</button>
+                    </div>
+                  `).join('') : '<div class="text-xs t-muted t-surface-2 p-3">Nenhuma Cobrança em aberto.</div>'}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.drawerOpen === 'nova-consulta') {
+        return `
+          <div onclick="openDrawer(null)" class="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <form onsubmit="criarConsultaMock(event)" onclick="event.stopPropagation()" class="w-full max-w-md t-surface shadow-2xl p-5 space-y-3.5">
+              <div class="flex items-center justify-between">
+                <h2 class="text-base font-semibold t-display">Nova Consulta</h2>
+                <button type="button" onclick="openDrawer(null)" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost">${ICONS.x()}</button>
+              </div>
+              <label class="block text-xs">
+                <span class="font-medium t-muted">Paciente</span>
+                <select name="paciente" class="mt-1 w-full px-3 py-2 text-xs t-input">
+                  ${state.pacientes.filter(p => p.status === 'ativo').map(p => `<option value="${p.nome}">${p.nome}</option>`).join('')}
+                </select>
+              </label>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block text-xs"><span class="font-medium t-muted">Horário</span><input type="time" name="hora" value="17:30" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" /></label>
+                <label class="block text-xs"><span class="font-medium t-muted">Tipo</span><select name="tipo" class="mt-1 w-full px-3 py-2 text-xs t-input"><option value="acompanhamento">Acompanhamento</option><option value="avaliacao">Avaliação</option></select></label>
+              </div>
+              <label class="block text-xs"><span class="font-medium t-muted">Modalidade</span><select name="modalidade" class="mt-1 w-full px-3 py-2 text-xs t-input"><option value="consultorio">Consultório</option><option value="domicilio">Domicílio</option></select></label>
+              <div class="pt-2 flex justify-end gap-2">
+                <button type="button" onclick="openDrawer(null)" class="px-3.5 py-2 text-xs font-medium cursor-pointer t-btn-ghost">Cancelar</button>
+                <button type="submit" class="px-4 py-2 text-xs font-medium cursor-pointer t-btn-primary">Agendar Consulta</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      if (state.drawerOpen === 'novo-paciente') {
+        return `
+          <div onclick="openDrawer(null)" class="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <form onsubmit="criarPacienteMock(event)" onclick="event.stopPropagation()" class="w-full max-w-md t-surface shadow-2xl p-5 space-y-3.5">
+              <div class="flex items-center justify-between">
+                <h2 class="text-base font-semibold t-display">Novo Paciente</h2>
+                <button type="button" onclick="openDrawer(null)" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost">${ICONS.x()}</button>
+              </div>
+              <label class="block text-xs"><span class="font-medium t-muted">Nome completo</span><input name="nome" required placeholder="Ex.: Fernanda Alencar" class="mt-1 w-full px-3 py-2 text-xs t-input" /></label>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block text-xs"><span class="font-medium t-muted">Bairro</span><input name="bairro" placeholder="Ex.: Perdizes" class="mt-1 w-full px-3 py-2 text-xs t-input" /></label>
+                <label class="block text-xs"><span class="font-medium t-muted">Modalidade padrão</span><select name="modalidade" class="mt-1 w-full px-3 py-2 text-xs t-input"><option value="consultorio">Consultório</option><option value="domicilio">Domicílio</option></select></label>
+              </div>
+              <div class="pt-2 flex justify-end gap-2">
+                <button type="button" onclick="openDrawer(null)" class="px-3.5 py-2 text-xs font-medium cursor-pointer t-btn-ghost">Cancelar</button>
+                <button type="submit" class="px-4 py-2 text-xs font-medium cursor-pointer t-btn-primary">Cadastrar Paciente</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      if (state.drawerOpen === 'novo-pacote') {
+        return `
+          <div onclick="openDrawer(null)" class="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <form onsubmit="criarPacoteMock(event)" onclick="event.stopPropagation()" class="w-full max-w-md t-surface shadow-2xl p-5 space-y-3.5">
+              <div class="flex items-center justify-between">
+                <h2 class="text-base font-semibold t-display">Novo Pacote</h2>
+                <button type="button" onclick="openDrawer(null)" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost">${ICONS.x()}</button>
+              </div>
+              <label class="block text-xs"><span class="font-medium t-muted">Paciente</span><select name="paciente" class="mt-1 w-full px-3 py-2 text-xs t-input">${state.pacientes.filter(p => p.status === 'ativo').map(p => `<option value="${p.nome}">${p.nome}</option>`).join('')}</select></label>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="block text-xs"><span class="font-medium t-muted">Qtd. de Consultas</span><input type="number" name="qtd" value="8" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" /></label>
+                <label class="block text-xs"><span class="font-medium t-muted">Valor total (R$)</span><input type="number" name="valor" value="1440" class="mt-1 w-full px-3 py-2 text-xs t-input t-mono" /></label>
+              </div>
+              <div class="pt-2 flex justify-end gap-2">
+                <button type="button" onclick="openDrawer(null)" class="px-3.5 py-2 text-xs font-medium cursor-pointer t-btn-ghost">Cancelar</button>
+                <button type="submit" class="px-4 py-2 text-xs font-medium cursor-pointer t-btn-primary">Criar Pacote</button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+      return '';
+    }
+
+    // =========================================================================
+    // VARIANT A — Nórdico / Editorial (Unified Horizontal Topbar on Desktop)
+    // =========================================================================
+    function renderVariantA() {
+      const pend = getPendencias();
+      const meta = SECTION_META[state.section];
+      const cta = getContextualCTA();
+      const isDark = getResolvedTheme() === 'dark';
+      const mobile = renderMobileChrome();
+
+      return `
+        <div class="flex flex-col flex-1 min-h-0 h-full relative">
+          <!-- Desktop Topbar -->
+          <header class="v-desktop-only sticky top-0 z-20 border-b t-border px-6 h-14 items-center justify-between gap-4" style="background: var(--surface);">
+            <div class="flex items-center gap-6">
+              <div class="flex items-center gap-2.5">
+                ${renderBrandMark('w-8 h-8')}
+                <div class="leading-tight">
+                  <div class="text-sm font-semibold t-display">${state.consultorio.nome}</div>
+                  <div class="text-[11px] t-muted">Fisioterapia</div>
+                </div>
+              </div>
+              <nav class="flex items-center gap-1">
+                ${[
+                  ['agenda', ICONS.calendar('w-3.5 h-3.5'), 'Agenda'],
+                  ['pacientes', ICONS.users('w-3.5 h-3.5'), 'Pacientes'],
+                  ['financeiro', ICONS.wallet('w-3.5 h-3.5'), 'Financeiro'],
+                ].map(([id, icon, label]) => `
+                  <button onclick="setSection('${id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer" style="${state.section === id ? 'background: var(--accent-soft); color: var(--accent-soft-fg); font-weight: 600;' : 'color: var(--text-muted);'}">
+                    ${icon}<span>${label}</span>
+                  </button>
+                `).join('')}
+              </nav>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button onclick="openDrawer('pendencias')" class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium cursor-pointer ${pend.total ? 't-badge-warn' : 't-btn-ghost'}">
+                ${ICONS.bell('w-3.5 h-3.5')}<span>Pendências</span><span class="font-semibold t-mono">${pend.total}</span>
+              </button>
+              <button onclick="toggleThemeQuick()" title="Alternar tema" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost">
+                ${isDark ? ICONS.sun('w-4 h-4') : ICONS.moon('w-4 h-4')}
+              </button>
+              <button onclick="setSection('configuracoes')" title="Configurações" class="w-8 h-8 flex items-center justify-center cursor-pointer t-btn-ghost" style="${state.section === 'configuracoes' ? 'background: var(--surface-2); color: var(--text);' : ''}">
+                ${ICONS.settings('w-4 h-4')}
+              </button>
+              ${cta ? `
+                <button onclick="triggerContextualCTA()" class="inline-flex items-center gap-1.5 h-8 px-3.5 text-xs font-medium cursor-pointer t-btn-primary ml-1">
+                  ${ICONS.plus('w-3.5 h-3.5')}<span>${cta.label}</span>
+                </button>
+              ` : ''}
+            </div>
+          </header>
+
+          ${mobile.header}
+
+          <main class="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 v-scroll-body">
+            <div class="v-desktop-only items-baseline justify-between mb-5">
+              <div>
+                <h1 class="text-2xl font-medium t-display">${meta.label}</h1>
+                <p class="text-xs t-muted mt-0.5">${meta.subtitle}</p>
+              </div>
+            </div>
+            ${renderActiveSection()}
+          </main>
+
+          ${mobile.bottomNav}
+          ${renderOverlay()}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // VARIANT B — Precisão Suíça (Lean Fixed Left Sidebar on Desktop)
+    // =========================================================================
+    function renderVariantB() {
+      const pend = getPendencias();
+      const meta = SECTION_META[state.section];
+      const cta = getContextualCTA();
+      const isDark = getResolvedTheme() === 'dark';
+      const mobile = renderMobileChrome();
+
+      const sideItem = (id, icon, label) => `
+        <button onclick="setSection('${id}')" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-medium transition cursor-pointer" style="${state.section === id ? 'background: var(--accent-soft); color: var(--accent-soft-fg); font-weight: 600;' : 'color: var(--text-muted);'}">
+          ${icon}<span>${label}</span>
+        </button>
+      `;
+
+      return `
+        <div class="flex flex-1 min-h-0 h-full relative">
+          <!-- Desktop Sidebar (228px) -->
+          <aside class="v-desktop-only flex-col w-[228px] shrink-0 border-r t-border p-3.5 justify-between" style="background: var(--surface);">
+            <div class="space-y-4">
+              <div class="flex items-center gap-2.5 px-1">
+                ${renderBrandMark('w-8 h-8')}
+                <div class="min-w-0 leading-tight">
+                  <div class="text-xs font-semibold truncate">${state.consultorio.nome}</div>
+                  <div class="text-[11px] t-muted truncate">Fisio App</div>
+                </div>
+              </div>
+
+              ${cta ? `
+                <button onclick="triggerContextualCTA()" class="w-full h-9 px-3 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition t-btn-primary">
+                  ${ICONS.plus('w-3.5 h-3.5')}<span>${cta.label}</span>
+                </button>
+              ` : ''}
+
+              <nav class="space-y-0.5">
+                ${sideItem('agenda', ICONS.calendar('w-4 h-4'), 'Agenda')}
+                ${sideItem('pacientes', ICONS.users('w-4 h-4'), 'Pacientes')}
+                ${sideItem('financeiro', ICONS.wallet('w-4 h-4'), 'Financeiro')}
+              </nav>
+
+              <div class="pt-2 border-t t-border">
+                <button onclick="openDrawer('pendencias')" class="w-full flex items-center justify-between px-2.5 py-2 rounded-md text-xs font-medium cursor-pointer transition ${pend.total ? 't-badge-warn' : 't-btn-ghost'}">
+                  <span class="inline-flex items-center gap-2">${ICONS.bell('w-4 h-4')}<span>Pendências</span></span>
+                  <span class="font-semibold t-mono">${pend.total}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t t-border space-y-0.5">
+              ${sideItem('configuracoes', ICONS.settings('w-4 h-4'), 'Configurações')}
+              <button onclick="toggleThemeQuick()" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-medium cursor-pointer t-btn-ghost">
+                ${isDark ? ICONS.sun('w-4 h-4') : ICONS.moon('w-4 h-4')}
+                <span>${isDark ? 'Modo claro' : 'Modo escuro'}</span>
+              </button>
+            </div>
+          </aside>
+
+          <div class="flex-1 flex flex-col min-w-0 min-h-0 relative">
+            ${mobile.header}
+
+            <header class="v-desktop-only px-6 pt-5 pb-3 items-baseline justify-between">
+              <div>
+                <h1 class="text-lg font-semibold tracking-tight">${meta.label}</h1>
+                <p class="text-xs t-muted mt-0.5">${meta.subtitle}</p>
+              </div>
+            </header>
+
+            <main class="flex-1 px-4 md:px-6 py-4 v-scroll-body">
+              ${renderActiveSection()}
+            </main>
+
+            ${mobile.bottomNav}
+          </div>
+          ${renderOverlay()}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // VARIANT C — Estúdio Contemporâneo (Compact Icon Rail on Desktop)
+    // =========================================================================
+    function renderVariantC() {
+      const pend = getPendencias();
+      const meta = SECTION_META[state.section];
+      const cta = getContextualCTA();
+      const isDark = getResolvedTheme() === 'dark';
+      const mobile = renderMobileChrome();
+
+      const railBtn = (id, icon, label) => `
+        <button onclick="setSection('${id}')" title="${label}" class="w-10 h-10 rounded-lg flex items-center justify-center transition cursor-pointer" style="${state.section === id ? 'background: var(--rail-active-bg); color: var(--rail-active-fg);' : 'color: var(--rail-fg);'}">
+          ${icon}
+        </button>
+      `;
+
+      return `
+        <div class="flex flex-1 min-h-0 h-full relative">
+          <!-- Desktop Compact Icon Rail (64px) -->
+          <aside class="v-desktop-only flex-col w-16 shrink-0 py-3.5 items-center justify-between border-r t-border" style="background: var(--rail-bg);">
+            <div class="flex flex-col items-center gap-3">
+              ${renderBrandMark('w-8 h-8')}
+              <div class="w-6 h-px bg-white/10"></div>
+              <nav class="flex flex-col items-center gap-1.5">
+                ${railBtn('agenda', ICONS.calendar('w-[18px] h-[18px]'), 'Agenda')}
+                ${railBtn('pacientes', ICONS.users('w-[18px] h-[18px]'), 'Pacientes')}
+                ${railBtn('financeiro', ICONS.wallet('w-[18px] h-[18px]'), 'Financeiro')}
+              </nav>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <button onclick="toggleThemeQuick()" title="Alternar tema" class="w-10 h-10 rounded-lg flex items-center justify-center cursor-pointer" style="color: var(--rail-fg);">
+                ${isDark ? ICONS.sun('w-[18px] h-[18px]') : ICONS.moon('w-[18px] h-[18px]')}
+              </button>
+              ${railBtn('configuracoes', ICONS.settings('w-[18px] h-[18px]'), 'Configurações')}
+            </div>
+          </aside>
+
+          <div class="flex-1 flex flex-col min-w-0 min-h-0 relative">
+            <!-- Desktop Minimal Utility Topbar -->
+            <header class="v-desktop-only sticky top-0 z-20 border-b t-border px-6 h-13 py-2.5 items-center justify-between gap-4" style="background: var(--surface);">
+              <div class="flex items-center gap-2.5">
+                <h1 class="text-sm font-semibold">${meta.label}</h1>
+                <span class="t-muted text-xs">/</span>
+                <span class="text-xs t-muted">${state.consultorio.nome}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="openDrawer('pendencias')" class="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-xs font-medium cursor-pointer ${pend.total ? 't-badge-warn' : 't-btn-outline'}">
+                  ${ICONS.bell('w-3.5 h-3.5')}<span>Pendências</span><span class="font-semibold t-mono">${pend.total}</span>
+                </button>
+                ${cta ? `
+                  <button onclick="triggerContextualCTA()" class="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium cursor-pointer t-btn-primary">
+                    ${ICONS.plus('w-3.5 h-3.5')}<span>${cta.label}</span>
+                  </button>
+                ` : ''}
+              </div>
+            </header>
+
+            ${mobile.header}
+
+            <main class="flex-1 px-4 md:px-6 py-4 v-scroll-body">
+              ${renderActiveSection()}
+            </main>
+
+            ${mobile.bottomNav}
+          </div>
+          ${renderOverlay()}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // RENDER & SWITCHER
+    // =========================================================================
+    function render() {
+      const vp = document.getElementById('app-viewport');
+      const resolvedTheme = getResolvedTheme();
+      vp.setAttribute('data-variant', state.variant);
+      vp.setAttribute('data-theme', resolvedTheme);
+
+      const root = document.getElementById('shell-root');
+      if (state.variant === 'A') root.innerHTML = renderVariantA();
+      else if (state.variant === 'B') root.innerHTML = renderVariantB();
+      else root.innerHTML = renderVariantC();
+
+      const currentMeta = VARIANTS.find(v => v.key === state.variant);
+      document.getElementById('variant-label').textContent = currentMeta.name;
+      document.getElementById('theme-toggle-bar').textContent = resolvedTheme === 'dark' ? 'Claro' : 'Escuro';
+      document.getElementById('viewport-toggle').textContent = state.mobileFrame ? 'Desktop' : 'Celular';
+
+      const pend = getPendencias();
+      document.getElementById('state-summary').innerHTML = `
+        <div><strong>Variante:</strong> ${currentMeta.name}</div>
+        <div><strong>Tema:</strong> ${resolvedTheme} (pref: ${state.themePref})</div>
+        <div><strong>Viewport:</strong> ${state.mobileFrame ? 'Celular (390px)' : 'Desktop'}</div>
+        <div><strong>Tela:</strong> ${SECTION_META[state.section].label}</div>
+        <div><strong>Logo próprio:</strong> ${state.consultorio.logoDataUrl ? 'Sim (imagem carregada)' : 'Não (iniciais)'}</div>
+        <div><strong>Pendências:</strong> ${pend.total} (${pend.prontuario.length} Prontuário · ${pend.cobrancas.length} Cobranças)</div>
+        <div><strong>Última ação:</strong> ${state.lastAction}</div>
+      `;
+    }
+
+    function setVariant(key, pushUrl = true) {
+      if (!VARIANTS.some(v => v.key === key)) key = 'A';
+      state.variant = key;
+      state.drawerOpen = null;
+      state.lastAction = `Trocou para Variante ${key}`;
+      if (pushUrl) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('variant', key);
+        window.history.replaceState({}, '', url);
+      }
+      render();
+    }
+
+    function cycleVariant(delta) {
+      const idx = VARIANTS.findIndex(v => v.key === state.variant);
+      setVariant(VARIANTS[(idx + delta + VARIANTS.length) % VARIANTS.length].key);
+    }
+
+    function toggleViewport() {
+      state.mobileFrame = !state.mobileFrame;
+      document.body.classList.toggle('mobile-frame', state.mobileFrame);
+      render();
+    }
+
+    function toggleStateLog() {
+      document.getElementById('state-panel').classList.toggle('hidden');
+    }
+
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      const editable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+      if (e.key === 'Escape' && state.drawerOpen) { openDrawer(null); return; }
+      if (editable) return;
+      if (e.key === 'ArrowLeft') cycleVariant(-1);
+      if (e.key === 'ArrowRight') cycleVariant(1);
+      if (e.key.toLowerCase() === 'd') toggleThemeQuick();
+    });
+
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (state.themePref === 'system') render();
+      });
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    setVariant((params.get('variant') || 'A').toUpperCase(), false);
+  </script>
+</body>
+</html>
