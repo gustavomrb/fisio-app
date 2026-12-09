@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Protótipo UI — Agenda Diária, Semanal e Mensal (Fisio App)</title>
+  <!--
+    PROTOTYPE (THROWAWAY):
+    UI variants of the Agenda (mobile + desktop), switchable via ?variant=D|B|C|A and ← / → arrows.
+    Variant D (Hybrid B+C):
+      - Mobile-native Week (vertical grouped day list) & Month (compact dot calendar + day list below)
+      - Desktop Shift Matrix (Week) & Full Grid (Month) + Split Pane (Day)
+      - Global Clinical Pendings button/drawer (independent of selected day/week)
+      - Clean Recurrence Builder (hides single-date fields and adds per-day time + duration rows as days are toggled)
+    Issue: https://github.com/gustavomrb/fisio-app/issues/7
+  -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body.mobile-frame {
+      background: #0f172a;
+      display: flex;
+      justify-content: center;
+      padding: 20px 12px 92px;
+      min-height: 100vh;
+    }
+    body.mobile-frame #app-shell {
+      width: 390px;
+      min-height: 780px;
+      max-height: calc(100vh - 112px);
+      overflow-y: auto;
+      border-radius: 32px;
+      border: 8px solid #1e293b;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);
+      background: #f8fafc;
+      position: relative;
+    }
+    body.mobile-frame .desktop-only { display: none !important; }
+    body.mobile-frame .mobile-only { display: flex !important; }
+    body.mobile-frame .mobile-block { display: block !important; }
+    body.mobile-frame .split-grid { grid-template-columns: 1fr !important; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 antialiased pb-24">
+  <div id="app-shell" class="min-h-screen flex flex-col">
+    <!-- App Top Navigation (placeholder shell — layout geral será discutido em ticket próprio) -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">FA</div>
+        <div>
+          <div class="text-sm font-semibold leading-tight text-slate-900">Fisio App</div>
+          <div class="text-[11px] text-slate-500 leading-tight">Consultório Centro · Protótipo</div>
+        </div>
+      </div>
+      <nav class="hidden md:flex desktop-only items-center gap-1 text-xs font-medium">
+        <span class="px-3 py-1.5 rounded-lg bg-teal-50 text-teal-700 font-semibold">Agenda</span>
+        <span class="px-3 py-1.5 rounded-lg text-slate-500">Pacientes</span>
+        <span class="px-3 py-1.5 rounded-lg text-slate-500">Financeiro</span>
+      </nav>
+      <div class="flex items-center gap-2">
+        <button onclick="openNewModal()" class="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition cursor-pointer">
+          <span>＋</span><span>Nova Consulta</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Variant Mount -->
+    <main id="variant-root" class="flex-1"></main>
+
+    <!-- Mobile Bottom Nav -->
+    <nav class="md:hidden mobile-only sticky bottom-0 z-20 bg-white border-t border-slate-200 px-6 py-2 flex items-center justify-around text-[11px] font-medium text-slate-500">
+      <span class="text-teal-700 font-semibold flex flex-col items-center gap-0.5"><span>📅</span>Agenda</span>
+      <span class="flex flex-col items-center gap-0.5"><span>👥</span>Pacientes</span>
+      <span class="flex flex-col items-center gap-0.5"><span>💰</span>Financeiro</span>
+    </nav>
+  </div>
+
+  <!-- Modal / Drawer Container -->
+  <div id="modal-root"></div>
+
+  <!-- Prototype Floating Switcher Bar -->
+  <div id="prototype-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 bg-slate-900/95 text-white px-3 py-2 rounded-full shadow-2xl border border-slate-700 backdrop-blur text-xs">
+    <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold uppercase tracking-wider text-[10px]">Protótipo</span>
+    <button onclick="cycleVariant(-1)" title="Variante anterior (←)" class="w-7 h-7 rounded-full hover:bg-slate-700 flex items-center justify-center transition cursor-pointer font-bold">←</button>
+    <div id="variant-label" class="px-2 font-semibold whitespace-nowrap min-w-[180px] text-center"></div>
+    <button onclick="cycleVariant(1)" title="Próxima variante (→)" class="w-7 h-7 rounded-full hover:bg-slate-700 flex items-center justify-center transition cursor-pointer font-bold">→</button>
+    <div class="h-4 w-px bg-slate-700 mx-0.5"></div>
+    <button id="viewport-toggle" onclick="toggleViewport()" class="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer whitespace-nowrap">
+      📱 Celular
+    </button>
+    <button onclick="toggleStateLog()" class="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer whitespace-nowrap">
+      ⚡ Estado
+    </button>
+  </div>
+
+  <!-- Live State Inspector -->
+  <div id="state-panel" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,540px)] bg-slate-900 text-slate-100 rounded-2xl border border-slate-700 shadow-2xl p-4 text-xs">
+    <div class="flex items-center justify-between mb-2">
+      <span class="font-semibold text-amber-300">Estado em memória (compartilhado entre variantes)</span>
+      <button onclick="toggleStateLog()" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+    </div>
+    <div id="state-summary" class="space-y-1.5 text-slate-300"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed top-16 right-4 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 max-w-sm"></div>
+
+  <script>
+    // =========================================================================
+    // 1. DATE UTILITIES
+    // =========================================================================
+    const TODAY_ISO = '2026-12-08';
+    const DAY_LABELS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const MONTH_NAMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+    function parseISO(iso) {
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    function toISO(dateObj) {
+      return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+    }
+    function addDays(iso, delta) {
+      const d = parseISO(iso);
+      d.setDate(d.getDate() + delta);
+      return toISO(d);
+    }
+    function addMonths(iso, delta) {
+      const d = parseISO(iso);
+      d.setMonth(d.getMonth() + delta);
+      return toISO(d);
+    }
+    function formatBR(iso) {
+      const d = parseISO(iso);
+      return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    function formatFullBR(iso) {
+      const d = parseISO(iso);
+      return `${DAY_LABELS[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')} de ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+    }
+    function getWeekDaysFor(iso) {
+      const d = parseISO(iso);
+      const dow = d.getDay();
+      const diffToMon = dow === 0 ? -6 : 1 - dow;
+      const mon = new Date(d);
+      mon.setDate(d.getDate() + diffToMon);
+      return Array.from({ length: 7 }, (_, i) => {
+        const cur = new Date(mon);
+        cur.setDate(mon.getDate() + i);
+        const curIso = toISO(cur);
+        return {
+          date: curIso,
+          dow: cur.getDay(),
+          label: DAY_LABELS[cur.getDay()],
+          short: formatBR(curIso),
+          num: String(cur.getDate()).padStart(2, '0'),
+          isToday: curIso === TODAY_ISO,
+        };
+      });
+    }
+    function getMonthGrid(iso) {
+      const d = parseISO(iso);
+      const year = d.getFullYear();
+      const month = d.getMonth();
+      const first = new Date(year, month, 1);
+      const startOffset = first.getDay() === 0 ? 6 : first.getDay() - 1;
+      const start = new Date(year, month, 1 - startOffset);
+      return Array.from({ length: 42 }, (_, i) => {
+        const cur = new Date(start);
+        cur.setDate(start.getDate() + i);
+        const curIso = toISO(cur);
+        return {
+          date: curIso,
+          num: cur.getDate(),
+          inMonth: cur.getMonth() === month,
+          isToday: curIso === TODAY_ISO,
+        };
+      });
+    }
+
+    const isMobileViewport = () => state.mobileFrame || window.innerWidth < 768;
+
+    // =========================================================================
+    // 2. DOMAIN DATA & IN-MEMORY STATE
+    // =========================================================================
+    const CONSULTORIO = {
+      nome: 'Consultório Centro',
+      endereco: 'Av. Paulista, 1000 — Bela Vista, São Paulo',
+    };
+
+    const PACIENTES = [
+      {
+        id: 'p1', nome: 'Mariana Costa', endereco: 'Rua Oscar Freire, 420 — Jardins', bairro: 'Jardins',
+        pacote: { nome: 'Pacote 10x', usadas: 4, total: 10 },
+        ultimaAvaliacao: '02/11/2026 — Lombalgia mecânica subaguda. Dor à flexão lombar, encurtamento de isquiotibiais.',
+        ultimasEvolucoes: ['03/12/2026 — Boa tolerância à ponte unilateral e prancha lateral. Melhora na dor matinal.'],
+      },
+      {
+        id: 'p2', nome: 'Carlos Eduardo Lima', endereco: 'Rua Vergueiro, 2150, apto 82 — Vila Mariana', bairro: 'Vila Mariana',
+        pacote: null,
+        ultimaAvaliacao: '18/11/2026 — Pós-operatório LCA joelho direito (6ª semana). Edema leve, flexão 105°.',
+        ultimasEvolucoes: ['04/12/2026 — Evoluiu para mini-agachamento bipodal sem dor. Crioterapia ao final.'],
+      },
+      {
+        id: 'p3', nome: 'Dona Helena Ferreira', endereco: 'Rua Harmonia, 890 — Vila Madalena', bairro: 'Vila Madalena',
+        pacote: { nome: 'Pacote 8x Domicílio', usadas: 6, total: 8 },
+        ultimaAvaliacao: '10/10/2026 — Reabilitação funcional pós-fratura de fêmur (78 anos). Deambulação com andador.',
+        ultimasEvolucoes: ['05/12/2026 — Treino de marcha no corredor com supervisão mínima. Sentar e levantar 3x8.'],
+      },
+      {
+        id: 'p4', nome: 'Rafael Mendes', endereco: 'Av. Faria Lima, 1800 — Pinheiros', bairro: 'Pinheiros',
+        pacote: null, ultimaAvaliacao: null, ultimasEvolucoes: [],
+      },
+      {
+        id: 'p5', nome: 'Beatriz Oliveira', endereco: 'Rua Alagoas, 510 — Higienópolis', bairro: 'Higienópolis',
+        pacote: { nome: 'Pacote 10x', usadas: 2, total: 10 },
+        ultimaAvaliacao: '20/11/2026 — Tendinopatia de supraespinhal ombro E. Dor acima de 90° de abdução.',
+        ultimasEvolucoes: ['02/12/2026 — Progrediu carga em rotação externa com elástico médio.'],
+      },
+      {
+        id: 'p6', nome: 'João Pedro Rocha', endereco: 'Rua Mourato Coelho, 1120 — Pinheiros', bairro: 'Pinheiros',
+        pacote: null,
+        ultimaAvaliacao: '14/11/2026 — Cervicalgia tensional (trabalho remoto).',
+        ultimasEvolucoes: ['01/12/2026 — Terapia manual cervical + exercícios de retração escapular.'],
+      },
+    ];
+
+    let state = {
+      variant: 'D',
+      viewMode: 'day', // 'day' | 'week' | 'month'
+      selectedDate: TODAY_ISO,
+      selectedId: 'c3',
+      modalityFilter: 'all', // 'all' | 'consultorio' | 'domicilio' (pendências agora é painel global!)
+      mobileFrame: false,
+      lastAction: 'Atualizado: mobile nativo em Semana/Mês, Pendências globais e Recorrência por dia',
+      consultas: [
+        // Semana passada (para testar Pendência clínica global de outro período!)
+        { id: 'c0', pacienteId: 'p6', date: '2026-12-04', start: '16:00', duration: 60, tipo: 'avaliacao', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'realizada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 220, status: 'paga' }, obsStatus: '' },
+        // Semana atual (07–13 Dez)
+        { id: 'c1', pacienteId: 'p1', date: '2026-12-08', start: '08:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'realizada', temRegistroPrincipal: true, recorrenciaId: 'rec-1', recorrenciaResumo: 'Ter 08:00 · Qui 08:00', pacoteLabel: 'Pacote 10x (5/10)', cobranca: null, obsStatus: '' },
+        { id: 'c2', pacienteId: 'p2', date: '2026-12-08', start: '09:15', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'realizada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 180, status: 'pendente' }, obsStatus: '' },
+        { id: 'c3', pacienteId: 'p3', date: '2026-12-08', start: '11:00', duration: 60, tipo: 'acompanhamento', modalidade: 'domicilio', endereco: 'Rua Harmonia, 890 — Vila Madalena', bairro: 'Vila Madalena', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: 'rec-2', recorrenciaResumo: 'Ter 11:00 · Sex 11:00', pacoteLabel: 'Pacote 8x Domicílio (7/8)', cobranca: null, obsStatus: '' },
+        { id: 'c4', pacienteId: 'p4', date: '2026-12-08', start: '14:00', duration: 60, tipo: 'avaliacao', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 220, status: 'pendente' }, obsStatus: '' },
+        { id: 'c5', pacienteId: 'p5', date: '2026-12-08', start: '16:30', duration: 50, tipo: 'acompanhamento', modalidade: 'domicilio', endereco: 'Rua Alagoas, 510 — Higienópolis', bairro: 'Higienópolis', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: 'Pacote 10x (3/10)', cobranca: null, obsStatus: '' },
+        { id: 'c6', pacienteId: 'p6', date: '2026-12-08', start: '18:30', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'cancelada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 180, status: 'cancelada' }, obsStatus: 'Avisou ontem à noite.' },
+        { id: 'c7', pacienteId: 'p5', date: '2026-12-07', start: '09:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'realizada', temRegistroPrincipal: true, recorrenciaId: null, pacoteLabel: 'Pacote 10x (2/10)', cobranca: null, obsStatus: '' },
+        { id: 'c8', pacienteId: 'p2', date: '2026-12-07', start: '15:00', duration: 50, tipo: 'acompanhamento', modalidade: 'domicilio', endereco: 'Rua Vergueiro, 2150 — Vila Mariana', bairro: 'Vila Mariana', status: 'falta', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 230, status: 'pendente' }, obsStatus: 'Falta sem aviso.', faltaAbonada: false },
+        { id: 'c9', pacienteId: 'p6', date: '2026-12-09', start: '10:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 180, status: 'pendente' }, obsStatus: '' },
+        { id: 'c10', pacienteId: 'p2', date: '2026-12-09', start: '14:30', duration: 60, tipo: 'avaliacao', modalidade: 'domicilio', endereco: 'Rua Vergueiro, 2150 — Vila Mariana', bairro: 'Vila Mariana', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 260, status: 'pendente' }, obsStatus: '' },
+        { id: 'c11', pacienteId: 'p1', date: '2026-12-10', start: '08:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: 'rec-1', recorrenciaResumo: 'Ter 08:00 · Qui 08:00', pacoteLabel: 'Pacote 10x (6/10)', cobranca: null, obsStatus: '' },
+        { id: 'c12', pacienteId: 'p3', date: '2026-12-11', start: '11:00', duration: 60, tipo: 'acompanhamento', modalidade: 'domicilio', endereco: 'Rua Harmonia, 890 — Vila Madalena', bairro: 'Vila Madalena', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: 'rec-2', recorrenciaResumo: 'Ter 11:00 · Sex 11:00', pacoteLabel: 'Pacote 8x Domicílio (8/8)', cobranca: null, obsStatus: '' },
+        // Próximas semanas
+        { id: 'c13', pacienteId: 'p1', date: '2026-12-15', start: '08:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: 'rec-1', recorrenciaResumo: 'Ter 08:00 · Qui 08:00', pacoteLabel: 'Pacote 10x (7/10)', cobranca: null, obsStatus: '' },
+        { id: 'c14', pacienteId: 'p5', date: '2026-12-16', start: '16:30', duration: 50, tipo: 'acompanhamento', modalidade: 'domicilio', endereco: 'Rua Alagoas, 510 — Higienópolis', bairro: 'Higienópolis', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: 'Pacote 10x (4/10)', cobranca: null, obsStatus: '' },
+        { id: 'c15', pacienteId: 'p1', date: '2026-12-17', start: '08:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: 'rec-1', recorrenciaResumo: 'Ter 08:00 · Qui 08:00', pacoteLabel: 'Pacote 10x (8/10)', cobranca: null, obsStatus: '' },
+        { id: 'c16', pacienteId: 'p4', date: '2026-12-22', start: '14:00', duration: 50, tipo: 'acompanhamento', modalidade: 'consultorio', endereco: CONSULTORIO.endereco, bairro: 'Bela Vista', status: 'agendada', temRegistroPrincipal: false, recorrenciaId: null, pacoteLabel: null, cobranca: { valor: 180, status: 'pendente' }, obsStatus: '' },
+      ],
+    };
+
+    const VARIANTS = [
+      { key: 'D', name: 'Híbrida B+C (Mobile Nativo)' },
+      { key: 'B', name: 'Fluxo Operacional + Split' },
+      { key: 'C', name: 'Foco "Agora" + Matriz' },
+      { key: 'A', name: 'Grade Horária Clássica' },
+    ];
+
+    // =========================================================================
+    // 3. HELPERS
+    // =========================================================================
+    const getPaciente = (id) => PACIENTES.find((p) => p.id === id) || PACIENTES[0];
+    const toMins = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+    const fromMins = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    const endTime = (c) => fromMins(toMins(c.start) + c.duration);
+
+    function getAllClinicalPendings() {
+      return state.consultas
+        .filter((c) => c.status === 'realizada' && !c.temRegistroPrincipal)
+        .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+    }
+
+    function getAllFinancialPendings() {
+      return state.consultas
+        .filter((c) => (c.status === 'realizada' || (c.status === 'falta' && !c.faltaAbonada)) && c.cobranca && c.cobranca.status === 'pendente')
+        .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+    }
+
+    function findConflict(date, start, duration, ignoreId = null) {
+      const s1 = toMins(start), e1 = s1 + duration;
+      return state.consultas.find((c) => {
+        if (c.id === ignoreId || c.date !== date || c.status === 'cancelada' || c.status === 'falta') return false;
+        const s2 = toMins(c.start), e2 = s2 + c.duration;
+        return s1 < e2 && s2 < e1;
+      });
+    }
+
+    function filteredConsultas(list) {
+      return list.filter((c) => {
+        if (state.modalityFilter === 'consultorio') return c.modalidade === 'consultorio';
+        if (state.modalityFilter === 'domicilio') return c.modalidade === 'domicilio';
+        return true;
+      });
+    }
+
+    function statusBadge(status) {
+      const map = {
+        agendada: 'bg-sky-50 text-sky-700 border-sky-200',
+        realizada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        falta: 'bg-rose-50 text-rose-700 border-rose-200',
+        cancelada: 'bg-slate-100 text-slate-500 border-slate-200 line-through',
+      };
+      const label = { agendada: 'Agendada', realizada: 'Realizada', falta: 'Falta', cancelada: 'Cancelada' };
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${map[status]}">${label[status]}</span>`;
+    }
+
+    function modalityBadge(c) {
+      return c.modalidade === 'domicilio'
+        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">🏠 Domicílio · ${c.bairro}</span>`
+        : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-teal-50 text-teal-800 border border-teal-200">🏥 Consultório</span>`;
+    }
+
+    function pendingClinicBadge(c) {
+      if (c.status === 'realizada' && !c.temRegistroPrincipal) {
+        const what = c.tipo === 'avaliacao' ? 'Avaliação' : 'Evolução';
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">📝 Falta ${what}</span>`;
+      }
+      return '';
+    }
+
+    const mapsUrl = (e) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e)}`;
+    const wazeUrl = (e) => `https://waze.com/ul?q=${encodeURIComponent(e)}`;
+
+    function toast(msg) {
+      state.lastAction = msg;
+      updateStatePanel();
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 3600);
+    }
+
+    // =========================================================================
+    // 4. MUTATIONS
+    // =========================================================================
+    function stepPeriod(dir) {
+      if (state.viewMode === 'day') state.selectedDate = addDays(state.selectedDate, dir);
+      else if (state.viewMode === 'week') state.selectedDate = addDays(state.selectedDate, dir * 7);
+      else state.selectedDate = addMonths(state.selectedDate, dir);
+      render();
+    }
+
+    function updateStatus(id, newStatus) {
+      const c = state.consultas.find((x) => x.id === id);
+      if (!c) return;
+      const old = c.status;
+      c.status = newStatus;
+      if (newStatus === 'cancelada' && c.cobranca && c.cobranca.status === 'pendente') c.cobranca.status = 'cancelada';
+      else if (newStatus !== 'cancelada' && c.cobranca && c.cobranca.status === 'cancelada') c.cobranca.status = 'pendente';
+      toast(`Consulta de ${getPaciente(c.pacienteId).nome}: ${old} → ${newStatus}`);
+      render();
+      if (document.getElementById('detail-modal')) openDetailModal(id);
+    }
+
+    function toggleFaltaAbono(id) {
+      const c = state.consultas.find((x) => x.id === id);
+      if (!c) return;
+      c.faltaAbonada = !c.faltaAbonada;
+      if (c.cobranca && c.cobranca.status !== 'paga') c.cobranca.status = c.faltaAbonada ? 'cancelada' : 'pendente';
+      toast(c.faltaAbonada ? 'Falta abonada (isenta)' : 'Falta cobrada');
+      render();
+      if (document.getElementById('detail-modal')) openDetailModal(id);
+    }
+
+    function toggleCobrancaPaga(id, reopenPendings = false) {
+      const c = state.consultas.find((x) => x.id === id);
+      if (!c || !c.cobranca) return;
+      c.cobranca.status = c.cobranca.status === 'paga' ? 'pendente' : 'paga';
+      toast(`Cobrança de R$ ${c.cobranca.valor},00 → ${c.cobranca.status}`);
+      render();
+      if (reopenPendings) openPendingsDrawer();
+      else if (document.getElementById('detail-modal')) openDetailModal(id);
+    }
+
+    function markRegistroFeito(id, reopenPendings = false) {
+      const c = state.consultas.find((x) => x.id === id);
+      if (!c) return;
+      c.temRegistroPrincipal = true;
+      toast(`Registro clínico salvo para ${getPaciente(c.pacienteId).nome}`);
+      render();
+      if (reopenPendings) openPendingsDrawer();
+      else if (document.getElementById('detail-modal')) openDetailModal(id);
+    }
+
+    function rescheduleConsulta(id, newDate, newStart, scope = 'single', forceOverride = false) {
+      const c = state.consultas.find((x) => x.id === id);
+      if (!c) return;
+      const conflict = findConflict(newDate, newStart, c.duration, c.id);
+      if (conflict && !forceOverride) {
+        const pConf = getPaciente(conflict.pacienteId).nome;
+        openConflictConfirm(
+          `Conflito com ${pConf} (${conflict.start}–${endTime(conflict)} em ${formatBR(conflict.date)}). Confirmar encaixe?`,
+          () => rescheduleConsulta(id, newDate, newStart, scope, true)
+        );
+        return;
+      }
+      if (scope === 'series' && c.recorrenciaId) {
+        let count = 0;
+        state.consultas.forEach((item) => {
+          if (item.recorrenciaId === c.recorrenciaId && item.status === 'agendada' && item.date >= c.date) {
+            item.start = newStart;
+            if (item.id === c.id) item.date = newDate;
+            count++;
+          }
+        });
+        toast(`Remarcadas ${count} Consultas agendadas da Recorrência para ${newStart}`);
+      } else {
+        c.date = newDate;
+        c.start = newStart;
+        toast(`Consulta remarcada in-place para ${formatBR(newDate)} às ${newStart}`);
+      }
+      closeModal();
+      render();
+    }
+
+    function generateRecurrenceOccurrences(startDate, daySchedule, endMode, countLimit, endDate) {
+      // daySchedule: [{ dow: 0..6, time: '08:00', duration: 50 }]
+      if (!daySchedule.length) return [];
+      const mapByDow = Object.fromEntries(daySchedule.map((x) => [x.dow, x]));
+      const results = [];
+      let cur = parseISO(startDate);
+      const maxDate = endMode === 'date' && endDate ? parseISO(endDate) : null;
+      const limit = endMode === 'count' ? Math.min(Math.max(Number(countLimit) || 1, 1), 40) : 40;
+      for (let guard = 0; guard < 365 && results.length < limit; guard++) {
+        if (maxDate && cur > maxDate) break;
+        const slot = mapByDow[cur.getDay()];
+        if (slot) results.push({ date: toISO(cur), start: slot.time, duration: Number(slot.duration) });
+        cur.setDate(cur.getDate() + 1);
+      }
+      return results;
+    }
+
+    function createConsultasBatch(data, forceOverride = false) {
+      const occurrences = data.recorrente
+        ? generateRecurrenceOccurrences(data.recStartDate, data.daySchedule, data.endMode, data.countLimit, data.endDate)
+        : [{ date: data.date, start: data.start, duration: Number(data.duration) }];
+
+      if (!occurrences.length) {
+        toast('Marque ao menos 1 dia da semana na Recorrência.');
+        return;
+      }
+
+      if (!forceOverride) {
+        const conflicts = occurrences
+          .map((occ) => ({ occ, conflict: findConflict(occ.date, occ.start, occ.duration) }))
+          .filter((x) => x.conflict);
+        if (conflicts.length > 0) {
+          const first = conflicts[0];
+          const pConf = getPaciente(first.conflict.pacienteId).nome;
+          openConflictConfirm(
+            `${conflicts.length} conflito(s) detectado(s) — ex.: ${formatBR(first.occ.date)} às ${first.occ.start} com ${pConf} (${first.conflict.start}–${endTime(first.conflict)}). Confirmar encaixe?`,
+            () => createConsultasBatch(data, true)
+          );
+          return;
+        }
+      }
+
+      const p = getPaciente(data.pacienteId);
+      const recId = data.recorrente ? 'rec-' + Date.now() : null;
+      const recResumo = data.recorrente
+        ? data.daySchedule.map((d) => `${DAY_LABELS[d.dow]} ${d.time}`).join(' · ')
+        : null;
+
+      let firstNewId = null;
+      occurrences.forEach((occ, i) => {
+        const id = 'c' + (state.consultas.length + 10 + i);
+        if (!firstNewId) firstNewId = id;
+        state.consultas.push({
+          id,
+          pacienteId: data.pacienteId,
+          date: occ.date,
+          start: occ.start,
+          duration: occ.duration,
+          tipo: data.tipo,
+          modalidade: data.modalidade,
+          endereco: data.modalidade === 'domicilio' ? (data.endereco || p.endereco) : CONSULTORIO.endereco,
+          bairro: data.modalidade === 'domicilio' ? (p.bairro || 'Domicílio') : 'Bela Vista',
+          status: 'agendada',
+          temRegistroPrincipal: false,
+          recorrenciaId: recId,
+          recorrenciaResumo: recResumo,
+          pacoteLabel: data.usarPacote && p.pacote ? `${p.pacote.nome} (${p.pacote.usadas + i + 1}/${p.pacote.total})` : null,
+          cobranca: data.usarPacote && p.pacote ? null : { valor: data.modalidade === 'domicilio' ? 230 : 180, status: 'pendente' },
+          obsStatus: '',
+        });
+      });
+
+      state.selectedDate = occurrences[0].date;
+      state.selectedId = firstNewId;
+      toast(
+        occurrences.length > 1
+          ? `Recorrência criada: ${occurrences.length} Consultas para ${p.nome} (${recResumo})`
+          : `Consulta criada: ${p.nome} em ${formatBR(occurrences[0].date)} às ${occurrences[0].start}`
+      );
+      closeModal();
+      render();
+    }
+
+    // =========================================================================
+    // 5. TOOLBAR + GLOBAL CLINICAL PENDINGS DRAWER
+    // =========================================================================
+    function renderDateToolbar() {
+      const week = getWeekDaysFor(state.selectedDate);
+      const dObj = parseISO(state.selectedDate);
+      const pendingsCount = getAllClinicalPendings().length + getAllFinancialPendings().length;
+      const periodTitle =
+        state.viewMode === 'day'
+          ? (isMobileViewport() ? `${DAY_LABELS[dObj.getDay()]}, ${formatBR(state.selectedDate)}` : formatFullBR(state.selectedDate))
+          : state.viewMode === 'week'
+          ? `${week[0].short} – ${week[6].short}`
+          : `${MONTH_NAMES[dObj.getMonth()]} ${dObj.getFullYear()}`;
+
+      return `
+        <div class="space-y-2 mb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <!-- View switcher: Dia | Semana | Mês -->
+              <div class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs font-medium">
+                ${[['day', 'Dia'], ['week', 'Semana'], ['month', 'Mês']].map(([m, lbl]) => `
+                  <button onclick="setViewMode('${m}')" class="px-2.5 py-1 rounded-md transition cursor-pointer ${
+                    state.viewMode === m ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-600 hover:text-slate-900'
+                  }">${lbl}</button>
+                `).join('')}
+              </div>
+
+              <!-- Period Prev / Today / Next -->
+              <div class="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden text-xs">
+                <button onclick="stepPeriod(-1)" title="Período anterior" class="px-2.5 py-1.5 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer">‹</button>
+                <button onclick="selectDate(TODAY_ISO)" class="px-2 py-1.5 border-x border-slate-200 hover:bg-slate-50 font-medium text-slate-700 cursor-pointer">Hoje</button>
+                <button onclick="stepPeriod(1)" title="Próximo período" class="px-2.5 py-1.5 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer">›</button>
+              </div>
+
+              <!-- Jump to Date -->
+              <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer text-xs font-semibold text-slate-800">
+                <span>📅 ${periodTitle}</span>
+                <input type="date" value="${state.selectedDate}" onchange="if(this.value) selectDate(this.value)" class="w-4 opacity-70 cursor-pointer text-[11px]" />
+              </label>
+            </div>
+
+            <!-- Global Pendings Button (Clinical + Financial of already-done Consultas) -->
+            <button onclick="openPendingsDrawer()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+              pendingsCount > 0
+                ? 'bg-purple-50 text-purple-800 border-purple-300 hover:bg-purple-100 shadow-sm'
+                : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+            }">
+              <span>🔔 Pendências</span>
+              <span class="px-1.5 py-0.2 rounded-full text-[11px] font-bold ${pendingsCount > 0 ? 'bg-purple-600 text-white' : 'bg-slate-200 text-slate-600'}">${pendingsCount}</span>
+            </button>
+          </div>
+
+          <!-- Modality Filter Only -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            ${[['all', 'Todas'], ['consultorio', '🏥 Consultório'], ['domicilio', '🏠 Domicílio']].map(([k, lbl]) => `
+              <button onclick="setFilter('${k}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer whitespace-nowrap ${
+                state.modalityFilter === k
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }">${lbl}</button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function openPendingsDrawer() {
+      const clinical = getAllClinicalPendings();
+      const financial = getAllFinancialPendings();
+      const total = clinical.length + financial.length;
+      document.getElementById('modal-root').innerHTML = `
+        <div onclick="closeModal()" class="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end md:items-center justify-center md:justify-end">
+          <div onclick="event.stopPropagation()" class="w-full md:w-[460px] max-h-[85vh] md:h-full md:max-h-full overflow-y-auto bg-white rounded-t-3xl md:rounded-none md:rounded-l-2xl shadow-2xl p-5">
+            <div class="flex items-center justify-between mb-1">
+              <h3 class="text-base font-bold text-slate-900">🔔 Pendências (${total})</h3>
+              <button onclick="closeModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer">✕</button>
+            </div>
+            <p class="text-xs text-slate-500 mb-4">Visão global independente do dia ou semana selecionada: registros clínicos em aberto e Cobranças pendentes de Consultas já realizadas.</p>
+
+            ${total === 0 ? `
+              <div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+                <div class="text-sm font-semibold text-emerald-800">🎉 Tudo em dia!</div>
+                <div class="text-xs text-emerald-700 mt-1">Nenhuma pendência clínica ou financeira em aberto.</div>
+              </div>
+            ` : `
+              <div class="space-y-5">
+                <!-- Seção Clínica -->
+                <div>
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-purple-700 mb-2">📝 Prontuário pendente (${clinical.length})</div>
+                  ${clinical.length === 0 ? `<div class="text-xs text-slate-400">Nenhuma pendência clínica.</div>` : `
+                    <div class="space-y-2">
+                      ${clinical.map((c) => {
+                        const p = getPaciente(c.pacienteId);
+                        const what = c.tipo === 'avaliacao' ? 'Avaliação' : 'Evolução';
+                        return `
+                          <div class="rounded-2xl border border-purple-200 bg-purple-50/40 p-3">
+                            <div class="flex items-start justify-between gap-2">
+                              <div>
+                                <div class="text-sm font-bold text-slate-900">${p.nome}</div>
+                                <div class="text-xs text-slate-600 mt-0.5">${DAY_LABELS[parseISO(c.date).getDay()]}, ${formatBR(c.date)} · ${c.start} · ${c.tipo === 'avaliacao' ? 'Avaliação' : 'Acompanhamento'}</div>
+                              </div>
+                              ${modalityBadge(c)}
+                            </div>
+                            <div class="mt-2.5 flex items-center gap-2">
+                              <button onclick="markRegistroFeito('${c.id}', true)" class="flex-1 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold cursor-pointer">
+                                📝 Registrar ${what}
+                              </button>
+                              <button onclick="selectDate('${c.date}'); setViewMode('day'); closeModal()" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer">
+                                Ver dia
+                              </button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `}
+                </div>
+
+                <!-- Seção Financeira -->
+                <div>
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-2">💰 Cobranças pendentes de Consultas realizadas (${financial.length})</div>
+                  ${financial.length === 0 ? `<div class="text-xs text-slate-400">Nenhuma Cobrança pendente de Consultas realizadas.</div>` : `
+                    <div class="space-y-2">
+                      ${financial.map((c) => {
+                        const p = getPaciente(c.pacienteId);
+                        return `
+                          <div class="rounded-2xl border border-amber-200 bg-amber-50/40 p-3">
+                            <div class="flex items-start justify-between gap-2">
+                              <div>
+                                <div class="text-sm font-bold text-slate-900">${p.nome}</div>
+                                <div class="text-xs text-slate-600 mt-0.5">${DAY_LABELS[parseISO(c.date).getDay()]}, ${formatBR(c.date)} · ${c.start} · ${c.status === 'falta' ? 'Falta cobrada' : 'Realizada'}</div>
+                              </div>
+                              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">R$ ${c.cobranca.valor},00</span>
+                            </div>
+                            <div class="mt-2.5 flex items-center gap-2">
+                              <button onclick="toggleCobrancaPaga('${c.id}', true)" class="flex-1 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+                                ✓ Marcar Cobrança paga
+                              </button>
+                              <button onclick="selectDate('${c.date}'); setViewMode('day'); closeModal()" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer">
+                                Ver dia
+                              </button>
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `}
+                </div>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWeekDayPills() {
+      const week = getWeekDaysFor(state.selectedDate);
+      return `
+        <div class="flex items-center gap-1 mb-3">
+          <button onclick="selectDate(addDays(state.selectedDate, -7))" title="Semana anterior" class="px-2 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 text-xs font-bold cursor-pointer">‹</button>
+          <div class="grid grid-cols-7 gap-1 flex-1">
+            ${week.map((d) => {
+              const count = state.consultas.filter((c) => c.date === d.date && c.status !== 'cancelada').length;
+              const hasDom = state.consultas.some((c) => c.date === d.date && c.modalidade === 'domicilio' && c.status !== 'cancelada');
+              const active = d.date === state.selectedDate;
+              return `
+                <button onclick="selectDate('${d.date}')" class="flex flex-col items-center py-1.5 px-1 rounded-xl border transition cursor-pointer ${
+                  active
+                    ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                    : d.isToday
+                    ? 'bg-teal-50/70 text-teal-900 border-teal-200 hover:bg-teal-50'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }">
+                  <span class="text-[10px] uppercase tracking-wide ${active ? 'text-teal-100' : 'text-slate-500'}">${d.label}</span>
+                  <span class="text-sm font-bold leading-tight">${d.num}</span>
+                  <div class="flex items-center gap-1 mt-0.5 h-2">
+                    ${count > 0 ? `<span class="w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : 'bg-teal-500'}"></span>` : ''}
+                    ${hasDom ? `<span class="w-1.5 h-1.5 rounded-full ${active ? 'bg-amber-300' : 'bg-amber-500'}"></span>` : ''}
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <button onclick="selectDate(addDays(state.selectedDate, 7))" title="Próxima semana" class="px-2 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 text-xs font-bold cursor-pointer">›</button>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 6. MOBILE-NATIVE WEEK & MONTH VIEWS (vs. DESKTOP GRID/MATRIX)
+    // =========================================================================
+    function renderMobileWeekList() {
+      const week = getWeekDaysFor(state.selectedDate);
+      return `
+        <div class="space-y-2.5">
+          ${week.map((d) => {
+            const items = filteredConsultas(
+              state.consultas.filter((c) => c.date === d.date).sort((a, b) => toMins(a.start) - toMins(b.start))
+            );
+            const activeItems = items.filter((c) => c.status !== 'cancelada');
+            const cons = activeItems.filter((c) => c.modalidade === 'consultorio').length;
+            const dom = activeItems.filter((c) => c.modalidade === 'domicilio').length;
+
+            if (items.length === 0) {
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
+                  <button onclick="selectDate('${d.date}'); setViewMode('day')" class="flex items-center gap-2.5 text-left cursor-pointer">
+                    <span class="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold">${d.num}</span>
+                    <div>
+                      <div class="text-xs font-bold text-slate-700">${d.label} · ${d.short}</div>
+                      <div class="text-[11px] text-slate-400">Dia livre</div>
+                    </div>
+                  </button>
+                  <button onclick="openNewModal('${d.date}', '09:00')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-[11px] font-semibold text-slate-600 cursor-pointer">+ Agendar</button>
+                </div>
+              `;
+            }
+
+            return `
+              <div class="bg-white rounded-2xl border ${d.isToday ? 'border-teal-400 ring-1 ring-teal-200' : 'border-slate-200'} overflow-hidden shadow-sm">
+                <div class="px-3.5 py-2 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between">
+                  <button onclick="selectDate('${d.date}'); setViewMode('day')" class="flex items-center gap-2 text-left cursor-pointer">
+                    <span class="px-2 py-0.5 rounded-lg text-xs font-bold ${d.isToday ? 'bg-teal-600 text-white' : 'bg-slate-200 text-slate-800'}">${d.label} ${d.num}</span>
+                    <span class="text-[11px] text-slate-500">
+                      ${cons ? `🏥 ${cons}` : ''}${cons && dom ? ' · ' : ''}${dom ? `🏠 ${dom}` : ''}
+                    </span>
+                  </button>
+                  <button onclick="openNewModal('${d.date}', '09:00')" class="text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer">+ Agendar</button>
+                </div>
+                <div class="divide-y divide-slate-100">
+                  ${items.map((c) => {
+                    const p = getPaciente(c.pacienteId);
+                    const isDom = c.modalidade === 'domicilio';
+                    return `
+                      <div onclick="openDetailModal('${c.id}')" class="px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-slate-50 cursor-pointer ${c.status === 'cancelada' ? 'opacity-60' : ''}">
+                        <div class="w-11 shrink-0 text-xs font-bold text-slate-800">${c.start}</div>
+                        <div class="w-1 h-7 rounded-full shrink-0 ${isDom ? 'bg-amber-500' : 'bg-teal-600'}"></div>
+                        <div class="flex-1 min-w-0">
+                          <div class="text-xs font-semibold text-slate-900 truncate ${c.status === 'cancelada' ? 'line-through' : ''}">${p.nome} ${c.recorrenciaId ? '🔁' : ''}</div>
+                          <div class="text-[11px] text-slate-500 truncate">${isDom ? `🏠 ${c.bairro}` : '🏥 Consultório'} · ${c.duration}m</div>
+                        </div>
+                        ${statusBadge(c.status)}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderMobileMonthSplit() {
+      const cells = getMonthGrid(state.selectedDate);
+      const dayItems = filteredConsultas(
+        state.consultas.filter((c) => c.date === state.selectedDate).sort((a, b) => toMins(a.start) - toMins(b.start))
+      );
+      return `
+        <div class="space-y-3">
+          <!-- Compact Dot Calendar (iOS / Google Calendar Mobile pattern) -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
+            <div class="grid grid-cols-7 text-center text-[10px] font-semibold text-slate-400 uppercase mb-1.5">
+              ${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((d) => `<div>${d}</div>`).join('')}
+            </div>
+            <div class="grid grid-cols-7 gap-y-1">
+              ${cells.map((cell) => {
+                const items = filteredConsultas(state.consultas.filter((c) => c.date === cell.date && c.status !== 'cancelada'));
+                const hasCons = items.some((c) => c.modalidade === 'consultorio');
+                const hasDom = items.some((c) => c.modalidade === 'domicilio');
+                const isSelected = cell.date === state.selectedDate;
+                return `
+                  <button onclick="selectDate('${cell.date}')" class="flex flex-col items-center justify-center py-1 rounded-xl transition cursor-pointer ${
+                    isSelected
+                      ? 'bg-teal-600 text-white shadow-sm'
+                      : cell.isToday
+                      ? 'bg-teal-50 text-teal-800 font-bold'
+                      : cell.inMonth
+                      ? 'text-slate-800 hover:bg-slate-100'
+                      : 'text-slate-300'
+                  }">
+                    <span class="text-xs font-semibold leading-tight">${cell.num}</span>
+                    <div class="flex items-center gap-0.5 mt-0.5 h-1.5">
+                      ${hasCons ? `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-teal-500'}"></span>` : ''}
+                      ${hasDom ? `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-amber-300' : 'bg-amber-500'}"></span>` : ''}
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Selected Day Agenda List Below -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-3.5 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-800">${formatFullBR(state.selectedDate)}</span>
+              <button onclick="openNewModal('${state.selectedDate}', '09:00')" class="text-xs font-semibold text-teal-700 cursor-pointer">+ Agendar</button>
+            </div>
+            ${dayItems.length === 0 ? `
+              <div class="p-6 text-center text-xs text-slate-400">Nenhuma Consulta neste dia</div>
+            ` : `
+              <div class="divide-y divide-slate-100">
+                ${dayItems.map((c) => {
+                  const p = getPaciente(c.pacienteId);
+                  const isDom = c.modalidade === 'domicilio';
+                  return `
+                    <div onclick="openDetailModal('${c.id}')" class="px-3.5 py-3 flex items-center gap-2.5 hover:bg-slate-50 cursor-pointer">
+                      <div class="w-11 text-xs font-bold text-slate-800">${c.start}</div>
+                      <div class="w-1 h-8 rounded-full ${isDom ? 'bg-amber-500' : 'bg-teal-600'}"></div>
+                      <div class="flex-1 min-w-0">
+                        <div class="text-xs font-semibold text-slate-900 truncate">${p.nome} ${c.recorrenciaId ? '🔁' : ''}</div>
+                        <div class="text-[11px] text-slate-500 truncate">${isDom ? `🏠 ${c.bairro}` : '🏥 Consultório'} · ${c.duration}m</div>
+                      </div>
+                      ${statusBadge(c.status)}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDesktopMonthGrid() {
+      const cells = getMonthGrid(state.selectedDate);
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-[11px] font-semibold text-slate-500 py-2">
+            ${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((d) => `<div>${d}</div>`).join('')}
+          </div>
+          <div class="grid grid-cols-7 divide-x divide-y divide-slate-100">
+            ${cells.map((cell) => {
+              const items = filteredConsultas(
+                state.consultas.filter((c) => c.date === cell.date && c.status !== 'cancelada').sort((a, b) => toMins(a.start) - toMins(b.start))
+              );
+              const isSelected = cell.date === state.selectedDate;
+              return `
+                <div onclick="selectDate('${cell.date}'); setViewMode('day')" class="min-h-[92px] p-1.5 cursor-pointer transition hover:bg-teal-50/40 ${
+                  !cell.inMonth ? 'bg-slate-50/60 text-slate-400' : 'bg-white'
+                } ${isSelected ? 'ring-2 ring-inset ring-teal-500' : ''}">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center ${cell.isToday ? 'bg-teal-600 text-white' : ''}">${cell.num}</span>
+                    ${items.length > 0 ? `<span class="text-[10px] font-semibold text-slate-400">${items.length}</span>` : ''}
+                  </div>
+                  <div class="space-y-0.5">
+                    ${items.slice(0, 3).map((c) => {
+                      const p = getPaciente(c.pacienteId);
+                      const isDom = c.modalidade === 'domicilio';
+                      return `<div class="text-[10px] truncate px-1 py-0.5 rounded ${isDom ? 'bg-amber-100 text-amber-900' : 'bg-teal-50 text-teal-900'}">${c.start} ${p.nome.split(' ')[0]}</div>`;
+                    }).join('')}
+                    ${items.length > 3 ? `<div class="text-[10px] text-slate-500 font-medium px-1">+${items.length - 3} mais</div>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMonthViewResponsive() {
+      return isMobileViewport() ? renderMobileMonthSplit() : renderDesktopMonthGrid();
+    }
+
+    function renderWeekMatrixDesktop() {
+      const week = getWeekDaysFor(state.selectedDate);
+      const SHIFTS = [
+        { key: 'manha', label: '☀️ Manhã', sub: '07h – 12h', match: (m) => m < 12 * 60 },
+        { key: 'tarde', label: '🌤️ Tarde', sub: '12h – 18h', match: (m) => m >= 12 * 60 && m < 18 * 60 },
+        { key: 'noite', label: '🌙 Noite', sub: '18h – 21h', match: (m) => m >= 18 * 60 },
+      ];
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+          <div class="min-w-[740px]">
+            <div class="grid grid-cols-[110px_repeat(7,1fr)] border-b border-slate-200 bg-slate-50">
+              <div class="p-3 text-xs font-semibold text-slate-500">Turno</div>
+              ${week.map((d) => `
+                <button onclick="selectDate('${d.date}'); setViewMode('day')" class="p-2.5 text-center border-l border-slate-200 hover:bg-slate-100 cursor-pointer ${d.isToday ? 'bg-teal-50/80' : ''}">
+                  <div class="text-[10px] uppercase font-semibold text-slate-500">${d.label}</div>
+                  <div class="text-sm font-bold ${d.isToday ? 'text-teal-700' : 'text-slate-900'}">${d.short}</div>
+                </button>
+              `).join('')}
+            </div>
+            ${SHIFTS.map((sh) => `
+              <div class="grid grid-cols-[110px_repeat(7,1fr)] border-b border-slate-100 last:border-b-0">
+                <div class="p-3 bg-slate-50/50 border-r border-slate-100">
+                  <div class="text-xs font-semibold text-slate-700">${sh.label}</div>
+                  <div class="text-[10px] text-slate-400">${sh.sub}</div>
+                </div>
+                ${week.map((d) => {
+                  const items = filteredConsultas(
+                    state.consultas.filter((c) => c.date === d.date && sh.match(toMins(c.start))).sort((a, b) => toMins(a.start) - toMins(b.start))
+                  );
+                  const defaultHour = sh.key === 'manha' ? '09:00' : sh.key === 'tarde' ? '14:00' : '18:30';
+                  return `
+                    <div class="p-1.5 border-l border-slate-100 min-h-[108px] flex flex-col gap-1 ${d.isToday ? 'bg-teal-50/15' : ''}">
+                      ${items.map((c) => {
+                        const p = getPaciente(c.pacienteId);
+                        const isDom = c.modalidade === 'domicilio';
+                        return `
+                          <button onclick="openDetailModal('${c.id}')" class="w-full text-left px-2 py-1.5 rounded-lg border text-[11px] transition cursor-pointer ${
+                            c.status === 'cancelada'
+                              ? 'bg-slate-50 border-slate-200 text-slate-400 line-through'
+                              : isDom
+                              ? 'bg-amber-50 border-amber-200 text-amber-950 hover:bg-amber-100'
+                              : 'bg-teal-50 border-teal-200 text-teal-950 hover:bg-teal-100'
+                          }">
+                            <div class="font-bold flex items-center justify-between"><span>${c.start}</span><span>${isDom ? '🏠' : '🏥'}</span></div>
+                            <div class="truncate font-medium">${p.nome}</div>
+                          </button>
+                        `;
+                      }).join('')}
+                      <button onclick="openNewModal('${d.date}', '${defaultHour}')" class="mt-auto text-[10px] text-slate-400 hover:text-teal-700 hover:bg-teal-50 rounded py-0.5 text-center transition cursor-pointer">+ Agendar</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. VARIANT D (HÍBRIDA B+C COM MOBILE NATIVO)
+    // =========================================================================
+    function renderVariantD() {
+      if (state.viewMode === 'month') {
+        return `<div class="max-w-6xl mx-auto p-4">${renderDateToolbar()}${renderMonthViewResponsive()}</div>`;
+      }
+      if (state.viewMode === 'week') {
+        return `<div class="max-w-7xl mx-auto p-4">${renderDateToolbar()}${isMobileViewport() ? renderMobileWeekList() : renderWeekMatrixDesktop()}</div>`;
+      }
+
+      const dayConsultas = filteredConsultas(
+        state.consultas.filter((c) => c.date === state.selectedDate).sort((a, b) => toMins(a.start) - toMins(b.start))
+      );
+      const nextConsulta = dayConsultas.find((c) => c.status === 'agendada') || dayConsultas[0];
+      const domiciliosHoje = state.consultas
+        .filter((c) => c.date === state.selectedDate && c.modalidade === 'domicilio' && c.status !== 'cancelada')
+        .sort((a, b) => toMins(a.start) - toMins(b.start));
+      const selected = state.consultas.find((c) => c.id === state.selectedId) || nextConsulta || state.consultas[0];
+
+      const renderHeroCompact = (c) => {
+        if (!c) return '';
+        const p = getPaciente(c.pacienteId);
+        const isDom = c.modalidade === 'domicilio';
+        return `
+          <div class="rounded-2xl p-4 mb-3 shadow-sm border ${
+            isDom ? 'bg-gradient-to-r from-amber-50 via-white to-orange-50/70 border-amber-300' : 'bg-gradient-to-r from-teal-50 via-white to-emerald-50/70 border-teal-300'
+          }">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <span class="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                isDom ? 'bg-amber-500 text-white' : 'bg-teal-600 text-white'
+              }">⚡ Próxima · ${c.start}–${endTime(c)}</span>
+              <div class="flex items-center gap-1.5">${statusBadge(c.status)}${modalityBadge(c)}</div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-base font-bold text-slate-900">${p.nome}</div>
+                <div class="text-xs text-slate-600 truncate">${isDom ? `📍 ${c.endereco}` : `🏥 ${CONSULTORIO.nome}`}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${isDom ? `
+                  <a href="${mapsUrl(c.endereco)}" target="_blank" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold">🗺️ Maps</a>
+                  <a href="${wazeUrl(c.endereco)}" target="_blank" class="px-2.5 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-semibold">Waze</a>
+                ` : ''}
+                ${c.status === 'agendada' ? `<button onclick="updateStatus('${c.id}', 'realizada')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">✓ Realizada</button>` : ''}
+                <button onclick="selectConsultaB('${c.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer">Abrir</button>
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
+      const renderStreamCard = (c, idx, arr) => {
+        const p = getPaciente(c.pacienteId);
+        const isDom = c.modalidade === 'domicilio';
+        const isSelected = selected && selected.id === c.id;
+        let gapHtml = '';
+        if (idx > 0) {
+          const prevEnd = toMins(arr[idx - 1].start) + arr[idx - 1].duration;
+          const diff = toMins(c.start) - prevEnd;
+          if (diff >= 30) {
+            const hrs = Math.floor(diff / 60), mins = diff % 60;
+            const txt = hrs > 0 ? `${hrs}h${mins ? String(mins).padStart(2, '0') : ''}` : `${mins}m`;
+            gapHtml = `
+              <div class="flex items-center gap-2 my-1.5 px-2">
+                <div class="flex-1 border-t border-dashed border-slate-200"></div>
+                <button onclick="openNewModal('${state.selectedDate}', '${fromMins(prevEnd)}')" class="text-[11px] font-medium text-slate-500 hover:text-teal-700 hover:bg-teal-50 px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 transition cursor-pointer">
+                  + Livre (${txt}) · ${fromMins(prevEnd)}
+                </button>
+                <div class="flex-1 border-t border-dashed border-slate-200"></div>
+              </div>
+            `;
+          }
+        }
+        return `
+          ${gapHtml}
+          <div onclick="selectConsultaB('${c.id}')"
+               class="rounded-2xl border p-3 transition cursor-pointer bg-white ${
+                 isSelected ? 'ring-2 ring-teal-500 border-teal-400 shadow-md' : 'border-slate-200 hover:border-slate-300 shadow-sm'
+               } ${c.status === 'cancelada' ? 'opacity-65' : ''}">
+            <div class="flex items-start gap-3">
+              <div class="w-14 shrink-0 text-center py-1 rounded-xl ${isDom ? 'bg-amber-50 text-amber-900' : 'bg-teal-50 text-teal-900'}">
+                <div class="text-sm font-bold leading-tight">${c.start}</div>
+                <div class="text-[10px] opacity-75">${c.duration}m</div>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center justify-between gap-1">
+                  <div class="font-semibold text-sm text-slate-900 truncate ${c.status === 'cancelada' ? 'line-through' : ''}">
+                    ${p.nome} ${c.recorrenciaId ? `<span class="text-xs font-normal text-slate-400" title="${c.recorrenciaResumo}">🔁</span>` : ''}
+                  </div>
+                  ${statusBadge(c.status)}
+                </div>
+                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                  ${modalityBadge(c)}
+                  <span class="text-[11px] text-slate-500">${c.tipo === 'avaliacao' ? 'Avaliação' : 'Acomp.'}</span>
+                  ${c.pacoteLabel ? `<span class="text-[11px] text-slate-500">· ${c.pacoteLabel}</span>` : ''}
+                  ${pendingClinicBadge(c)}
+                </div>
+                <div class="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5" onclick="event.stopPropagation()">
+                  ${c.status === 'agendada' ? `
+                    <button onclick="updateStatus('${c.id}', 'realizada')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer">✓ Realizada</button>
+                    <button onclick="openRescheduleQuick('${c.id}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium cursor-pointer">🕒 Remarcar</button>
+                    <button onclick="updateStatus('${c.id}', 'falta')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-medium cursor-pointer">Falta</button>
+                  ` : c.status === 'realizada' && !c.temRegistroPrincipal ? `
+                    <button onclick="markRegistroFeito('${c.id}')" class="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-semibold cursor-pointer">📝 Registrar ${c.tipo === 'avaliacao' ? 'Avaliação' : 'Evolução'}</button>
+                  ` : `
+                    <button onclick="updateStatus('${c.id}', 'agendada')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium cursor-pointer">↺ Agendada</button>
+                  `}
+                  ${isDom ? `<a href="${mapsUrl(c.endereco)}" target="_blank" class="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">🗺️ Rota</a>` : ''}
+                  ${c.cobranca && c.cobranca.status === 'pendente' ? `
+                    <button onclick="toggleCobrancaPaga('${c.id}')" class="ml-auto px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer">💰 Quitar R$ ${c.cobranca.valor}</button>
+                  ` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
+      const renderDayStream = () => {
+        if (!dayConsultas.length) {
+          return `
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+              <div class="text-sm font-medium text-slate-600 mb-2">Nenhuma Consulta neste dia</div>
+              <button onclick="openNewModal('${state.selectedDate}', '09:00')" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold cursor-pointer">+ Agendar Consulta</button>
+            </div>
+          `;
+        }
+        const groups = [
+          { label: '☀️ Manhã', items: dayConsultas.filter((c) => toMins(c.start) < 12 * 60) },
+          { label: '🌤️ Tarde', items: dayConsultas.filter((c) => toMins(c.start) >= 12 * 60 && toMins(c.start) < 18 * 60) },
+          { label: '🌙 Noite', items: dayConsultas.filter((c) => toMins(c.start) >= 18 * 60) },
+        ].filter((g) => g.items.length > 0);
+        return groups.map((g) => `
+          <div class="mb-4">
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 px-1">${g.label} (${g.items.length})</div>
+            <div class="space-y-2">${g.items.map((c, idx) => renderStreamCard(c, idx, g.items)).join('')}</div>
+          </div>
+        `).join('');
+      };
+
+      return `
+        <div class="max-w-7xl mx-auto p-4">
+          ${renderDateToolbar()}
+          ${renderWeekDayPills()}
+          <div class="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-5 items-start split-grid">
+            <div>
+              ${renderHeroCompact(nextConsulta)}
+              ${domiciliosHoje.length > 0 ? `
+                <div class="mb-3 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 text-xs text-amber-950 font-medium">
+                  🚗 Domicílios hoje (${domiciliosHoje.length}): <strong>${domiciliosHoje.map((d) => `${d.start} ${d.bairro}`).join(' → ')}</strong>
+                </div>
+              ` : ''}
+              ${renderDayStream()}
+            </div>
+            <aside class="hidden lg:block desktop-only sticky top-16 bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+              ${selected ? renderConsultaDetailContent(selected, false) : '<div class="text-sm text-slate-400">Selecione uma Consulta</div>'}
+            </aside>
+          </div>
+        </div>
+      `;
+    }
+
+    // Earlier variants preserved for comparison
+    function renderVariantA() {
+      if (state.viewMode === 'month') return `<div class="max-w-6xl mx-auto p-4">${renderDateToolbar()}${renderMonthViewResponsive()}</div>`;
+      const week = getWeekDaysFor(state.selectedDate);
+      const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
+      const ROW_H = 54;
+      const dayConsultas = filteredConsultas(state.consultas.filter((c) => c.date === state.selectedDate));
+      const renderBlock = (c, compact) => {
+        const p = getPaciente(c.pacienteId);
+        const top = ((toMins(c.start) - 7 * 60) / 60) * ROW_H;
+        const height = Math.max((c.duration / 60) * ROW_H - 3, 30);
+        const isDom = c.modalidade === 'domicilio';
+        const cls = (c.status === 'cancelada' || c.status === 'falta') ? 'bg-slate-100 border-slate-300 border-l-slate-400 text-slate-500 opacity-75' : isDom ? 'bg-amber-50 border-amber-200 border-l-amber-500 text-amber-950' : 'bg-teal-50 border-teal-200 border-l-teal-600 text-teal-950';
+        return `<div onclick="event.stopPropagation(); openDetailModal('${c.id}')" style="top:${top}px; height:${height}px;" class="absolute left-1 right-1 rounded-lg border border-l-4 px-2 py-1 shadow-sm cursor-pointer overflow-hidden ${cls}"><div class="text-xs font-semibold truncate">${isDom ? '🏠 ' : ''}${p.nome}</div>${!compact ? `<div class="text-[10px] opacity-80 truncate">${c.start}–${endTime(c)}</div>` : ''}</div>`;
+      };
+      return `<div class="max-w-6xl mx-auto p-4">${renderDateToolbar()}${state.viewMode === 'day' ? renderWeekDayPills() : ''}${state.viewMode === 'day' ? `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"><div class="relative flex"><div class="w-14 shrink-0 border-r border-slate-100 bg-slate-50/50">${HOURS.map((h) => `<div style="height:${ROW_H}px" class="text-[11px] text-slate-400 text-right pr-2 pt-1">${String(h).padStart(2, '0')}:00</div>`).join('')}</div><div class="relative flex-1">${HOURS.map((h) => `<div onclick="openNewModal('${state.selectedDate}', '${String(h).padStart(2, '0')}:00')" style="height:${ROW_H}px" class="border-b border-slate-100 hover:bg-teal-50/40 cursor-pointer"></div>`).join('')}${dayConsultas.map((c) => renderBlock(c, false)).join('')}</div></div></div>` : `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto"><div class="min-w-[720px] grid grid-cols-[56px_repeat(7,1fr)]"><div class="bg-slate-50 border-b border-slate-200 p-2 text-[10px] text-slate-400">Hora</div>${week.map((d) => `<button onclick="selectDate('${d.date}'); setViewMode('day')" class="p-2 text-center border-l border-b border-slate-200 bg-slate-50 cursor-pointer"><div class="text-[10px] text-slate-500">${d.label}</div><div class="text-sm font-bold">${d.num}</div></button>`).join('')}<div class="bg-slate-50/50 border-r border-slate-100">${HOURS.map((h) => `<div style="height:${ROW_H}px" class="text-[11px] text-slate-400 text-right pr-2 pt-1">${String(h).padStart(2, '0')}h</div>`).join('')}</div>${week.map((d) => { const list = filteredConsultas(state.consultas.filter((c) => c.date === d.date)); return `<div class="relative border-l border-slate-100">${HOURS.map((h) => `<div onclick="openNewModal('${d.date}', '${String(h).padStart(2, '0')}:00')" style="height:${ROW_H}px" class="border-b border-slate-100"></div>`).join('')}${list.map((c) => renderBlock(c, true)).join('')}</div>`; }).join('')}</div></div>`}</div>`;
+    }
+
+    function renderVariantB() {
+      if (state.viewMode !== 'week') return renderVariantD();
+      const week = getWeekDaysFor(state.selectedDate);
+      return `<div class="max-w-7xl mx-auto p-4">${renderDateToolbar()}<div class="grid grid-cols-1 md:grid-cols-7 gap-2.5 overflow-x-auto pb-2">${week.map((d) => { const items = filteredConsultas(state.consultas.filter((c) => c.date === d.date).sort((a, b) => toMins(a.start) - toMins(b.start))); return `<div class="bg-white rounded-2xl border ${d.isToday ? 'border-teal-400' : 'border-slate-200'} p-2.5 flex flex-col min-h-[180px]"><div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-100"><button onclick="selectDate('${d.date}'); setViewMode('day')" class="text-left cursor-pointer"><div class="text-[10px] uppercase font-semibold text-slate-400">${d.label}</div><div class="text-sm font-bold">${d.short}</div></button><button onclick="openNewModal('${d.date}', '09:00')" class="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-400 text-xs font-bold cursor-pointer">+</button></div><div class="space-y-1.5 flex-1">${items.map((c) => { const p = getPaciente(c.pacienteId); const isDom = c.modalidade === 'domicilio'; return `<div onclick="openDetailModal('${c.id}')" class="p-2 rounded-xl border cursor-pointer ${isDom ? 'bg-amber-50 border-amber-200' : 'bg-teal-50/70 border-teal-200'}"><div class="flex justify-between text-[11px] font-bold"><span>${c.start}</span><span>${isDom ? '🏠' : '🏥'}</span></div><div class="text-xs font-semibold truncate">${p.nome}</div></div>`; }).join('') || '<div class="text-[11px] text-slate-400 text-center py-6">Livre</div>'}</div></div>`; }).join('')}</div></div>`;
+    }
+
+    function renderVariantC() {
+      if (state.viewMode === 'month') return `<div class="max-w-6xl mx-auto p-4">${renderDateToolbar()}${renderDesktopMonthGrid()}</div>`;
+      if (state.viewMode === 'week') return `<div class="max-w-6xl mx-auto p-4">${renderDateToolbar()}${renderWeekMatrixDesktop()}</div>`;
+      return renderVariantD();
+    }
+
+    function selectConsultaB(id) {
+      state.selectedId = id;
+      if (state.mobileFrame || window.innerWidth < 1024) openDetailModal(id);
+      else render();
+    }
+
+    // =========================================================================
+    // 8. DETAIL PANEL & NEW CONSULTA MODAL (CLEAN RECURRENCE MODE!)
+    // =========================================================================
+    function renderConsultaDetailContent(c, showCloseBtn = true) {
+      const p = getPaciente(c.pacienteId);
+      const isDom = c.modalidade === 'domicilio';
+      return `
+        <div class="space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-base font-bold text-slate-900">${p.nome}</h3>
+                ${c.recorrenciaId ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">🔁 ${c.recorrenciaResumo}</span>` : ''}
+              </div>
+              <div class="text-xs text-slate-500 mt-0.5">
+                ${formatBR(c.date)} · <strong>${c.start} – ${endTime(c)}</strong> (${c.duration} min) · ${c.tipo === 'avaliacao' ? 'Avaliação' : 'Acompanhamento'}
+              </div>
+            </div>
+            ${showCloseBtn ? `<button onclick="closeModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer">✕</button>` : ''}
+          </div>
+
+          <div>
+            <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Status da Consulta (1 toque · reversível)</div>
+            <div class="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
+              ${[['agendada', 'Agendada', 'bg-sky-600 text-white'], ['realizada', 'Realizada', 'bg-emerald-600 text-white'], ['falta', 'Falta', 'bg-rose-600 text-white'], ['cancelada', 'Cancelada', 'bg-slate-700 text-white']].map(([st, lbl, activeCls]) => `
+                <button onclick="updateStatus('${c.id}', '${st}')" class="py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  c.status === st ? activeCls + ' shadow-sm' : 'text-slate-600 hover:bg-white'
+                }">${lbl}</button>
+              `).join('')}
+            </div>
+            ${c.status === 'falta' ? `
+              <div class="mt-2 flex items-center justify-between bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 text-xs">
+                <span class="text-rose-900">${c.faltaAbonada ? 'Falta abonada (isenta)' : 'Falta cobrada por padrão'}</span>
+                <button onclick="toggleFaltaAbono('${c.id}')" class="font-semibold text-rose-700 underline cursor-pointer">${c.faltaAbonada ? 'Voltar p/ cobrada' : 'Abonar falta'}</button>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="rounded-xl border p-3 ${isDom ? 'bg-amber-50/70 border-amber-200' : 'bg-teal-50/50 border-teal-200'}">
+            <div class="flex items-center justify-between gap-2">
+              ${modalityBadge(c)}
+              ${isDom ? `<div class="flex items-center gap-1.5"><a href="${mapsUrl(c.endereco)}" target="_blank" class="px-2.5 py-1 rounded-lg bg-amber-500 text-white text-xs font-semibold">Maps</a><a href="${wazeUrl(c.endereco)}" target="_blank" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-semibold">Waze</a></div>` : ''}
+            </div>
+            <div class="text-xs text-slate-700 mt-1.5">${c.endereco}</div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 p-3 bg-slate-50/60">
+            <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Remarcação rápida (in-place)</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="resch-date-${c.id}" type="date" value="${c.date}" class="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5" />
+              <input id="resch-time-${c.id}" type="time" value="${c.start}" class="text-xs bg-white border border-slate-300 rounded-lg px-2 py-1.5" />
+              <button onclick="handleRescheduleSubmit('${c.id}', 'single')" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">Só esta</button>
+              ${c.recorrenciaId ? `<button onclick="handleRescheduleSubmit('${c.id}', 'series')" class="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold cursor-pointer">Esta e próximas</button>` : ''}
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2 text-xs">
+            ${c.pacoteLabel ? `<div><div class="font-semibold text-slate-800">🎟️ ${c.pacoteLabel}</div><div class="text-slate-500">Crédito vinculado ao Pacote</div></div>` : c.cobranca ? `<div><div class="font-semibold text-slate-800">💰 Cobrança avulsa · R$ ${c.cobranca.valor},00</div><div class="text-slate-500">Status: <strong>${c.cobranca.status}</strong></div></div>${c.cobranca.status !== 'cancelada' ? `<button onclick="toggleCobrancaPaga('${c.id}')" class="px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${c.cobranca.status === 'paga' ? 'bg-slate-100 text-slate-600' : 'bg-emerald-600 text-white'}">${c.cobranca.status === 'paga' ? 'Estornar' : '✓ Marcar paga'}</button>` : ''}` : '<span class="text-slate-500">Cortesia (R$ 0,00)</span>'}
+          </div>
+
+          <div class="rounded-xl border border-slate-200 p-3">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-semibold text-slate-800">📋 Prontuário rápido</span>
+              ${c.status === 'realizada' && !c.temRegistroPrincipal ? `<button onclick="markRegistroFeito('${c.id}')" class="px-2.5 py-1 rounded-lg bg-purple-600 text-white text-[11px] font-semibold cursor-pointer">+ Registrar ${c.tipo === 'avaliacao' ? 'Avaliação' : 'Evolução'}</button>` : `<span class="text-[11px] text-teal-700 font-medium">Abrir Prontuário →</span>`}
+            </div>
+            <details open class="text-xs text-slate-600">
+              <summary class="cursor-pointer font-medium text-slate-700">Última Avaliação & Evoluções</summary>
+              <div class="mt-1.5 p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-1.5">
+                <div><strong class="text-slate-800">Avaliação:</strong> ${p.ultimaAvaliacao || 'Sem avaliação inicial.'}</div>
+                ${p.ultimasEvolucoes.map((e) => `<div><strong class="text-slate-800">Evolução:</strong> ${e}</div>`).join('')}
+              </div>
+            </details>
+          </div>
+        </div>
+      `;
+    }
+
+    function handleRescheduleSubmit(id, scope) {
+      rescheduleConsulta(id, document.getElementById(`resch-date-${id}`).value, document.getElementById(`resch-time-${id}`).value, scope);
+    }
+
+    function openDetailModal(id) {
+      const c = state.consultas.find((x) => x.id === id);
+      if (!c) return;
+      state.selectedId = id;
+      document.getElementById('modal-root').innerHTML = `
+        <div id="detail-modal" onclick="closeModal()" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-end md:items-center justify-center md:justify-end">
+          <div onclick="event.stopPropagation()" class="w-full md:w-[440px] max-h-[88vh] md:h-full md:max-h-full overflow-y-auto bg-white rounded-t-3xl md:rounded-none md:rounded-l-2xl shadow-2xl p-5">
+            ${renderConsultaDetailContent(c, true)}
+          </div>
+        </div>
+      `;
+    }
+
+    function openRescheduleQuick(id) {
+      openDetailModal(id);
+      setTimeout(() => { const el = document.getElementById(`resch-time-${id}`); if (el) el.focus(); }, 60);
+    }
+
+    // Recurrence state: when enabled, single-slot date/time/duration is HIDDEN,
+    // and each toggled weekday dynamically adds a row [Dia | Horário | Duração]
+    let recFormState = { enabled: false, startDate: TODAY_ISO, slotsByDow: {}, endMode: 'count', countLimit: 6, endDate: '2027-01-15', defaultTime: '10:00', defaultDuration: 50 };
+
+    function openNewModal(defaultDate = state.selectedDate, defaultTime = '10:00') {
+      const startDow = parseISO(defaultDate).getDay();
+      recFormState = {
+        enabled: false,
+        startDate: defaultDate,
+        defaultTime,
+        defaultDuration: 50,
+        slotsByDow: {
+          [startDow]: { time: defaultTime, duration: 50 },
+        },
+        endMode: 'count',
+        countLimit: 6,
+        endDate: addDays(defaultDate, 30),
+      };
+      document.getElementById('modal-root').innerHTML = `
+        <div onclick="closeModal()" class="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end md:items-center justify-center p-0 md:p-4">
+          <div onclick="event.stopPropagation()" class="w-full md:max-w-lg bg-white rounded-t-3xl md:rounded-2xl shadow-2xl p-5 max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-base font-bold text-slate-900">Nova Consulta</h3>
+              <button onclick="closeModal()" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer">✕</button>
+            </div>
+            <form onsubmit="submitNewConsulta(event)" class="space-y-3 text-xs">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Paciente</label>
+                <select id="new-paciente" onchange="updateNewModalHints()" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white text-sm">
+                  ${PACIENTES.map((p) => `<option value="${p.id}">${p.nome}${p.pacote ? ` (${p.pacote.nome})` : ''}</option>`).join('')}
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">Tipo</label>
+                  <select id="new-tipo" onchange="onNewTipoChange(this.value)" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
+                    <option value="acompanhamento">Acompanhamento (50m)</option>
+                    <option value="avaliacao">Avaliação (60m)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-semibold text-slate-700 mb-1">Modalidade</label>
+                  <select id="new-modalidade" onchange="updateNewModalHints()" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white">
+                    <option value="consultorio">🏥 Consultório</option>
+                    <option value="domicilio">🏠 Domicílio</option>
+                  </select>
+                </div>
+              </div>
+              <div id="new-endereco-wrap" class="hidden">
+                <label class="block font-semibold text-slate-700 mb-1">Endereço do domicílio (editável)</label>
+                <input id="new-endereco" type="text" class="w-full border border-amber-300 bg-amber-50/40 rounded-xl px-3 py-2" />
+              </div>
+
+              <!-- Toggle Recorrência (positioned right above scheduling fields!) -->
+              <div class="rounded-2xl border border-slate-200 bg-slate-50/80 p-3">
+                <label class="flex items-center justify-between cursor-pointer">
+                  <div>
+                    <div class="font-semibold text-slate-800">🔁 Recorrência semanal</div>
+                    <div class="text-[11px] text-slate-500">Ative para escolher os dias da semana e horários da série</div>
+                  </div>
+                  <input id="new-recorrente" type="checkbox" onchange="toggleRecurrenceEnabled(this.checked)" class="rounded w-4 h-4 accent-teal-600" />
+                </label>
+
+                <!-- Single-Consulta Fields (HIDDEN when Recorrência is ON!) -->
+                <div id="single-slot-fields" class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-slate-200">
+                  <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Data</label>
+                    <input id="new-date" type="date" value="${defaultDate}" class="w-full border border-slate-300 rounded-xl px-2 py-2 bg-white" />
+                  </div>
+                  <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Horário</label>
+                    <input id="new-start" type="time" value="${defaultTime}" class="w-full border border-slate-300 rounded-xl px-2 py-2 bg-white" />
+                  </div>
+                  <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Duração (m)</label>
+                    <input id="new-duracao" type="number" value="50" min="15" max="180" step="5" class="w-full border border-slate-300 rounded-xl px-2 py-2 bg-white" />
+                  </div>
+                </div>
+
+                <!-- Recurrence Builder (SHOWN when Recorrência is ON!) -->
+                <div id="recurrence-builder" class="hidden mt-3 pt-3 border-t border-slate-200 space-y-3"></div>
+              </div>
+
+              <label class="flex items-center gap-2 text-slate-700 cursor-pointer pt-0.5">
+                <input id="new-pacote" type="checkbox" checked class="rounded" />
+                <span id="new-pacote-label">Vincular ao Pacote ativo</span>
+              </label>
+
+              <div class="pt-2 flex items-center justify-end gap-2">
+                <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold shadow-sm cursor-pointer">Agendar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      updateNewModalHints();
+    }
+
+    function onNewTipoChange(tipo) {
+      const dur = tipo === 'avaliacao' ? 60 : 50;
+      recFormState.defaultDuration = dur;
+      const durEl = document.getElementById('new-duracao');
+      if (durEl) durEl.value = dur;
+      Object.values(recFormState.slotsByDow).forEach((s) => { s.duration = dur; });
+      if (recFormState.enabled) renderRecurrenceSection();
+    }
+
+    function toggleRecurrenceEnabled(checked) {
+      recFormState.enabled = checked;
+      document.getElementById('single-slot-fields').classList.toggle('hidden', checked);
+      document.getElementById('recurrence-builder').classList.toggle('hidden', !checked);
+      if (checked) {
+        recFormState.startDate = document.getElementById('new-date').value || TODAY_ISO;
+        recFormState.defaultTime = document.getElementById('new-start').value || '10:00';
+        recFormState.defaultDuration = Number(document.getElementById('new-duracao').value) || 50;
+        renderRecurrenceSection();
+      }
+    }
+
+    function toggleRecDow(dow) {
+      if (recFormState.slotsByDow[dow]) delete recFormState.slotsByDow[dow];
+      else recFormState.slotsByDow[dow] = { time: recFormState.defaultTime, duration: recFormState.defaultDuration };
+      renderRecurrenceSection();
+    }
+
+    function updateRecSlot(dow, field, val) {
+      if (!recFormState.slotsByDow[dow]) return;
+      recFormState.slotsByDow[dow][field] = field === 'duration' ? Number(val) : val;
+      renderRecurrenceSection();
+    }
+
+    function renderRecurrenceSection() {
+      const box = document.getElementById('recurrence-builder');
+      if (!box || !recFormState.enabled) return;
+      const orderedDows = [1, 2, 3, 4, 5, 6, 0]; // Seg..Dom
+      const daySchedule = orderedDows
+        .filter((d) => recFormState.slotsByDow[d])
+        .map((d) => ({ dow: d, ...recFormState.slotsByDow[d] }));
+      const preview = generateRecurrenceOccurrences(recFormState.startDate, daySchedule, recFormState.endMode, recFormState.countLimit, recFormState.endDate);
+
+      box.innerHTML = `
+        <div>
+          <div class="font-semibold text-slate-700 mb-1.5">1. Marque os dias da semana</div>
+          <div class="grid grid-cols-7 gap-1">
+            ${orderedDows.map((dow) => {
+              const active = Boolean(recFormState.slotsByDow[dow]);
+              return `<button type="button" onclick="toggleRecDow(${dow})" class="py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                active ? 'bg-teal-600 text-white border-teal-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+              }">${DAY_LABELS[dow]}</button>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Dynamic rows added per selected weekday -->
+        <div>
+          <div class="font-semibold text-slate-700 mb-1.5">2. Horário e duração por dia marcado</div>
+          ${daySchedule.length === 0 ? `
+            <div class="text-[11px] text-slate-400 bg-white border border-dashed border-slate-300 rounded-xl p-3 text-center">Toque nos dias da semana acima para adicionar horários</div>
+          ` : `
+            <div class="space-y-1.5">
+              ${daySchedule.map((item) => `
+                <div class="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                  <span class="w-10 font-bold text-teal-800">${DAY_LABELS[item.dow]}</span>
+                  <input type="time" value="${item.time}" onchange="updateRecSlot(${item.dow}, 'time', this.value)" class="flex-1 border border-slate-200 rounded-lg px-2 py-1 text-xs" />
+                  <div class="flex items-center gap-1">
+                    <input type="number" min="15" max="180" step="5" value="${item.duration}" onchange="updateRecSlot(${item.dow}, 'duration', this.value)" class="w-14 border border-slate-200 rounded-lg px-1.5 py-1 text-xs text-center" />
+                    <span class="text-[11px] text-slate-400">min</span>
+                  </div>
+                  <button type="button" onclick="toggleRecDow(${item.dow})" title="Remover dia" class="text-slate-400 hover:text-rose-600 px-1 cursor-pointer">✕</button>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <!-- Start Date & End Condition -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">A partir de</label>
+            <input type="date" value="${recFormState.startDate}" onchange="recFormState.startDate=this.value; renderRecurrenceSection()" class="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Encerrar</label>
+            <div class="flex items-center gap-1.5">
+              <select onchange="recFormState.endMode=this.value; renderRecurrenceSection()" class="bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs">
+                <option value="count" ${recFormState.endMode === 'count' ? 'selected' : ''}>Por qtd.</option>
+                <option value="date" ${recFormState.endMode === 'date' ? 'selected' : ''}>Até data</option>
+              </select>
+              ${recFormState.endMode === 'count'
+                ? `<input type="number" min="2" max="40" value="${recFormState.countLimit}" onchange="recFormState.countLimit=this.value; renderRecurrenceSection()" class="w-16 bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-center" />`
+                : `<input type="date" value="${recFormState.endDate}" onchange="recFormState.endDate=this.value; renderRecurrenceSection()" class="flex-1 bg-white border border-slate-200 rounded-xl px-2 py-1.5" />`
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-teal-50/80 border border-teal-200 p-2.5">
+          <div class="font-semibold text-teal-900 mb-1">Prévia (${preview.length} Consultas geradas):</div>
+          <div class="flex flex-wrap gap-1">
+            ${preview.slice(0, 6).map((o) => `<span class="px-2 py-0.5 rounded-md bg-white border border-teal-200 text-[11px] text-teal-900">${DAY_LABELS[parseISO(o.date).getDay()]} ${formatBR(o.date)} · ${o.start} (${o.duration}m)</span>`).join('')}
+            ${preview.length > 6 ? `<span class="px-2 py-0.5 text-[11px] text-teal-700 font-semibold">+${preview.length - 6} mais</span>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function updateNewModalHints() {
+      const p = getPaciente(document.getElementById('new-paciente').value);
+      const mod = document.getElementById('new-modalidade').value;
+      const wrap = document.getElementById('new-endereco-wrap');
+      const addr = document.getElementById('new-endereco');
+      if (mod === 'domicilio') { wrap.classList.remove('hidden'); addr.value = p.endereco; }
+      else wrap.classList.add('hidden');
+      document.getElementById('new-pacote-label').textContent = p.pacote
+        ? `Vincular ao ${p.pacote.nome} (${p.pacote.usadas}/${p.pacote.total} usadas)`
+        : 'Paciente sem Pacote ativo (gerará Cobrança avulsa)';
+    }
+
+    function submitNewConsulta(e) {
+      e.preventDefault();
+      const orderedDows = [1, 2, 3, 4, 5, 6, 0];
+      const daySchedule = orderedDows
+        .filter((d) => recFormState.slotsByDow[d])
+        .map((d) => ({ dow: d, ...recFormState.slotsByDow[d] }));
+
+      createConsultasBatch({
+        pacienteId: document.getElementById('new-paciente').value,
+        tipo: document.getElementById('new-tipo').value,
+        modalidade: document.getElementById('new-modalidade').value,
+        endereco: document.getElementById('new-endereco').value,
+        date: document.getElementById('new-date').value,
+        start: document.getElementById('new-start').value,
+        duration: Number(document.getElementById('new-duracao').value),
+        usarPacote: document.getElementById('new-pacote').checked,
+        recorrente: recFormState.enabled,
+        recStartDate: recFormState.startDate,
+        daySchedule,
+        endMode: recFormState.endMode,
+        countLimit: recFormState.countLimit,
+        endDate: recFormState.endDate,
+      });
+    }
+
+    function openConflictConfirm(message, onConfirm) {
+      window._conflictConfirm = onConfirm;
+      document.getElementById('modal-root').innerHTML = `
+        <div class="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-amber-200">
+            <div class="text-sm font-bold text-amber-800 mb-1.5">⚠️ Conflito de horário detectado</div>
+            <p class="text-xs text-slate-600 mb-4">${message}</p>
+            <div class="flex items-center justify-end gap-2 text-xs">
+              <button onclick="closeModal()" class="px-3.5 py-2 rounded-xl border border-slate-200 font-semibold text-slate-600 cursor-pointer">Voltar</button>
+              <button onclick="window._conflictConfirm()" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer">Confirmar encaixe</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+
+    // =========================================================================
+    // 9. SWITCHER, URL SYNC, KEYBOARD & RENDER LOOP
+    // =========================================================================
+    function setVariant(key, pushUrl = true) {
+      if (!VARIANTS.some((v) => v.key === key)) key = 'D';
+      state.variant = key;
+      if (pushUrl) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('variant', key);
+          window.history.replaceState({}, '', url);
+        } catch (_) {}
+      }
+      render();
+    }
+
+    function cycleVariant(dir) {
+      const idx = VARIANTS.findIndex((v) => v.key === state.variant);
+      setVariant(VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length].key);
+    }
+
+    function setViewMode(mode) { state.viewMode = mode; render(); }
+    function selectDate(date) { state.selectedDate = date; render(); }
+    function setFilter(f) { state.modalityFilter = f; render(); }
+
+    function toggleViewport() {
+      state.mobileFrame = !state.mobileFrame;
+      document.body.classList.toggle('mobile-frame', state.mobileFrame);
+      document.getElementById('viewport-toggle').textContent = state.mobileFrame ? '🖥️ Desktop' : '📱 Celular';
+      render();
+    }
+
+    function toggleStateLog() {
+      document.getElementById('state-panel').classList.toggle('hidden');
+      updateStatePanel();
+    }
+
+    function updateStatePanel() {
+      const total = state.consultas.length;
+      const pendReg = getAllClinicalPendings().length;
+      const pendCob = state.consultas.filter((c) => c.cobranca && c.cobranca.status === 'pendente').length;
+      document.getElementById('state-summary').innerHTML = `
+        <div><strong>Variante:</strong> ${state.variant} · <strong>Visão:</strong> ${state.viewMode} · <strong>Modo:</strong> ${isMobileViewport() ? 'Celular' : 'Desktop'}</div>
+        <div><strong>Consultas em memória:</strong> ${total} · <strong>Pend. clínicas globais:</strong> ${pendReg} · <strong>Cobranças pendentes:</strong> ${pendCob}</div>
+        <div class="pt-1 border-t border-slate-700 text-emerald-300"><strong>Última ação:</strong> ${state.lastAction}</div>
+      `;
+    }
+
+    function render() {
+      const vObj = VARIANTS.find((v) => v.key === state.variant) || VARIANTS[0];
+      document.getElementById('variant-label').textContent = `${vObj.key} · ${vObj.name}`;
+      const root = document.getElementById('variant-root');
+      if (state.variant === 'D') root.innerHTML = renderVariantD();
+      else if (state.variant === 'B') root.innerHTML = renderVariantB();
+      else if (state.variant === 'C') root.innerHTML = renderVariantC();
+      else root.innerHTML = renderVariantA();
+      updateStatePanel();
+    }
+
+    window.addEventListener('resize', () => render());
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || (e.target && e.target.isContentEditable)) return;
+      if (e.key === 'ArrowLeft') cycleVariant(-1);
+      if (e.key === 'ArrowRight') cycleVariant(1);
+    });
+
+    (function init() {
+      const params = new URLSearchParams(window.location.search);
+      const v = (params.get('variant') || 'D').toUpperCase();
+      setVariant(v, false);
+    })();
+  </script>
+</body>
+</html>
