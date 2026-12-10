@@ -1,0 +1,262 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  ArrowLeft,
+  Calendar,
+  FileText,
+  MapPin,
+  Navigation,
+  Phone,
+  UserCog,
+  Wallet,
+} from "lucide-react";
+import { PatientCadastroTab } from "@/components/patients/patient-cadastro-tab";
+import {
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { getClinicInitials } from "@/lib/clinic-identity";
+import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
+import { cn } from "@/lib/utils";
+import { getPatientById } from "@/services/patients";
+
+type PatientTab = "prontuario" | "consultas" | "financeiro" | "cadastro";
+
+const PATIENT_TABS: readonly {
+  id: PatientTab;
+  label: string;
+  icon: typeof FileText;
+}[] = [
+  { id: "prontuario", label: "Prontuário", icon: FileText },
+  { id: "consultas", label: "Consultas", icon: Calendar },
+  { id: "financeiro", label: "Pacotes & Cobranças", icon: Wallet },
+  { id: "cadastro", label: "Cadastro", icon: UserCog },
+];
+
+function parseTab(raw: string | string[] | undefined): PatientTab {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (
+    value === "prontuario" ||
+    value === "consultas" ||
+    value === "financeiro" ||
+    value === "cadastro"
+  ) {
+    return value;
+  }
+  return "prontuario";
+}
+
+interface PatientDetailPageProps {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
+}
+
+export default async function PatientDetailPage({
+  params,
+  searchParams,
+}: PatientDetailPageProps) {
+  const [{ id }, resolvedSearchParams] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const patient = await getPatientById(id);
+
+  if (!patient) {
+    notFound();
+  }
+
+  const activeTab = parseTab(resolvedSearchParams.tab);
+  const telHref = patient.phone
+    ? `tel:${patient.phone.replace(/[^\d+]/g, "")}`
+    : null;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <Link
+        href={
+          patient.status === "inativo"
+            ? "/pacientes?status=inativo"
+            : "/pacientes"
+        }
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Voltar para Pacientes</span>
+      </Link>
+
+      {/* Cabeçalho compacto em coluna única */}
+      <section
+        aria-label="Resumo do Paciente"
+        className="rounded-lg border border-border bg-surface p-4 sm:p-5 space-y-3"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-semibold text-foreground">
+              {getClinicInitials(patient.name)}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate text-base sm:text-lg font-semibold tracking-tight">
+                  {patient.name}
+                </h2>
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    patient.status === "ativo"
+                      ? "bg-ok-soft text-ok"
+                      : "bg-warn-soft text-warn",
+                  )}
+                >
+                  {patient.status === "ativo" ? "Ativo" : "Inativo"}
+                </span>
+              </div>
+
+              {patient.phone && telHref ? (
+                <a
+                  href={telHref}
+                  className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono-tabular transition-colors hover:text-foreground"
+                >
+                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{patient.phone}</span>
+                </a>
+              ) : (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Telefone não informado
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {patient.address ? (
+          <div className="flex flex-col gap-2 rounded-md border border-domicilio-border bg-domicilio-soft/60 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-2 text-xs text-domicilio">
+              <MapPin
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="break-words">{patient.address}</span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <a
+                href={getGoogleMapsUrl(patient.address)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-domicilio-border bg-surface px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-muted"
+              >
+                <Navigation className="h-3 w-3" aria-hidden="true" />
+                <span>Google Maps</span>
+              </a>
+              <a
+                href={getWazeUrl(patient.address)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-domicilio-border bg-surface px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-muted"
+              >
+                <Navigation className="h-3 w-3" aria-hidden="true" />
+                <span>Waze</span>
+              </a>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Abas segmentadas */}
+      <nav
+        aria-label="Seções da ficha do Paciente"
+        className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-surface-muted p-1"
+      >
+        {PATIENT_TABS.map(({ id: tabId, label, icon: Icon }) => {
+          const isActive = activeTab === tabId;
+          return (
+            <Link
+              key={tabId}
+              href={`/pacientes/${patient.id}?tab=${tabId}`}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "inline-flex shrink-0 flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap",
+                isActive
+                  ? "bg-surface text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Conteúdo da aba ativa */}
+      {activeTab === "cadastro" ? (
+        <PatientCadastroTab patient={patient} />
+      ) : null}
+
+      {activeTab === "prontuario" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <FileText
+                className="h-4 w-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Prontuário clínico</span>
+            </CardTitle>
+            <CardDescription>
+              A linha do tempo de Avaliações, Evoluções, compositor inline e
+              impressão do Prontuário será habilitada na fatia de Prontuário
+              Clínico. Para editar os dados cadastrais deste Paciente, acesse a
+              aba{" "}
+              <Link
+                href={`/pacientes/${patient.id}?tab=cadastro`}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                Cadastro
+              </Link>
+              .
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+
+      {activeTab === "consultas" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Calendar
+                className="h-4 w-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Histórico de Consultas</span>
+            </CardTitle>
+            <CardDescription>
+              O histórico de Consultas agendadas, realizadas, faltas e
+              canceladas será exibido aqui na fatia de Agenda &amp; Consultas.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+
+      {activeTab === "financeiro" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Wallet
+                className="h-4 w-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span>Pacotes &amp; Cobranças</span>
+            </CardTitle>
+            <CardDescription>
+              A contratação de Pacotes, saldo de vagas e quitação de Cobranças
+              do Paciente serão habilitados na fatia Financeira.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

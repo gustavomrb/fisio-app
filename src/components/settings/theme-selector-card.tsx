@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
+import { updateThemePreferenceAction } from "@/app/actions/settings";
 import {
   Card,
   CardContent,
@@ -11,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useMounted } from "@/hooks/use-mounted";
+import type { ThemePreference } from "@/lib/clinic-identity";
 import { cn } from "@/lib/utils";
 
 const THEME_OPTIONS = [
@@ -19,18 +21,31 @@ const THEME_OPTIONS = [
   { value: "dark", label: "Escuro", icon: Moon },
 ] as const;
 
-export function ThemeSelectorCard() {
+interface ThemeSelectorCardProps {
+  initialTheme: ThemePreference;
+}
+
+export function ThemeSelectorCard({ initialTheme }: ThemeSelectorCardProps) {
   const { theme, setTheme } = useTheme();
   const mounted = useMounted();
+  const [isPending, startTransition] = React.useTransition();
 
-  const activeTheme = mounted ? (theme ?? "system") : "system";
+  const activeTheme = mounted ? (theme ?? initialTheme) : initialTheme;
+
+  function handleSelect(nextTheme: ThemePreference) {
+    setTheme(nextTheme);
+    startTransition(async () => {
+      await updateThemePreferenceAction(nextTheme);
+    });
+  }
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Aparência</CardTitle>
         <CardDescription>
-          Escolha entre acompanhar o sistema ou fixar o tema claro ou escuro.
+          Escolha entre acompanhar o sistema ou fixar o tema claro ou escuro. A
+          preferência é salva nas Configurações do Consultório.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -47,9 +62,10 @@ export function ThemeSelectorCard() {
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
-                onClick={() => setTheme(value)}
+                disabled={isPending}
+                onClick={() => handleSelect(value)}
                 className={cn(
-                  "flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer",
+                  "flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60",
                   isSelected
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground",

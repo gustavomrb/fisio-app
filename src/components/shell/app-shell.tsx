@@ -8,6 +8,7 @@ import {
   Calendar,
   LogOut,
   Moon,
+  Plus,
   Settings,
   Sun,
   Users,
@@ -15,16 +16,21 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { signOutCurrentDeviceAction } from "@/app/actions/auth";
+import { updateThemePreferenceAction } from "@/app/actions/settings";
 import { useMounted } from "@/hooks/use-mounted";
+import {
+  getClinicInitials,
+  type ThemePreference,
+} from "@/lib/clinic-identity";
 import { cn } from "@/lib/utils";
 
 interface AppShellProps {
   children: React.ReactNode;
   userEmail: string;
+  clinicName: string;
+  logoDataUrl: string | null;
+  themePreference: ThemePreference;
 }
-
-const APP_NAME = "Fisio App";
-const APP_MONOGRAM = "FA";
 
 const PRIMARY_NAV = [
   { href: "/agenda", label: "Agenda", icon: Calendar },
@@ -39,16 +45,49 @@ function getSectionLabel(pathname: string): string {
   return "Agenda";
 }
 
-export function AppShell({ children, userEmail }: AppShellProps) {
+function getContextualAction(
+  pathname: string,
+): { href: string; label: string; shortLabel: string } | null {
+  if (pathname === "/pacientes") {
+    return {
+      href: "/pacientes/novo",
+      label: "Novo Paciente",
+      shortLabel: "Novo",
+    };
+  }
+  return null;
+}
+
+export function AppShell({
+  children,
+  userEmail,
+  clinicName,
+  logoDataUrl,
+  themePreference,
+}: AppShellProps) {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useMounted();
+  const syncedThemeRef = React.useRef<ThemePreference | null>(null);
+
+  React.useEffect(() => {
+    if (!mounted) return;
+    if (syncedThemeRef.current !== themePreference) {
+      syncedThemeRef.current = themePreference;
+      setTheme(themePreference);
+    }
+  }, [mounted, themePreference, setTheme]);
 
   const isDark = mounted && resolvedTheme === "dark";
   const sectionLabel = getSectionLabel(pathname);
+  const clinicInitials = getClinicInitials(clinicName);
+  const contextualAction = getContextualAction(pathname);
 
   function toggleThemeQuick() {
-    setTheme(isDark ? "light" : "dark");
+    const nextTheme: ThemePreference = isDark ? "light" : "dark";
+    syncedThemeRef.current = nextTheme;
+    setTheme(nextTheme);
+    void updateThemePreferenceAction(nextTheme);
   }
 
   return (
@@ -61,10 +100,19 @@ export function AppShell({ children, userEmail }: AppShellProps) {
         <div className="flex flex-col items-center gap-3">
           <Link
             href="/agenda"
-            title={APP_NAME}
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-rail-active text-rail-active-foreground text-xs font-semibold tracking-tight"
+            title={clinicName}
+            className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-lg bg-rail-active text-rail-active-foreground text-xs font-semibold tracking-tight"
           >
-            {APP_MONOGRAM}
+            {logoDataUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={logoDataUrl}
+                alt={clinicName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              clinicInitials
+            )}
           </Link>
 
           <div className="h-px w-6 bg-white/10" aria-hidden="true" />
@@ -151,11 +199,21 @@ export function AppShell({ children, userEmail }: AppShellProps) {
               /
             </span>
             <span className="text-xs text-muted-foreground truncate">
-              {APP_NAME}
+              {clinicName}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
+            {contextualAction ? (
+              <Link
+                href={contextualAction.href}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{contextualAction.label}</span>
+              </Link>
+            ) : null}
+
             <div
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-muted-foreground"
               aria-label="Pendências: 0"
@@ -170,13 +228,23 @@ export function AppShell({ children, userEmail }: AppShellProps) {
         </header>
 
         {/* Mobile Header (no FAB) */}
-        <header className="flex md:hidden sticky top-0 z-20 h-14 items-center justify-between gap-3 border-b border-border bg-surface px-4">
+        <header className="flex md:hidden sticky top-0 z-20 h-14 items-center justify-between gap-2 border-b border-border bg-surface px-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/agenda"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground text-xs font-semibold tracking-tight"
+              title={clinicName}
+              className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary text-primary-foreground text-xs font-semibold tracking-tight"
             >
-              {APP_MONOGRAM}
+              {logoDataUrl ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={logoDataUrl}
+                  alt={clinicName}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                clinicInitials
+              )}
             </Link>
             <h1 className="text-sm font-semibold tracking-tight truncate">
               {sectionLabel}
@@ -184,6 +252,16 @@ export function AppShell({ children, userEmail }: AppShellProps) {
           </div>
 
           <div className="flex items-center gap-1">
+            {contextualAction ? (
+              <Link
+                href={contextualAction.href}
+                className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{contextualAction.label}</span>
+              </Link>
+            ) : null}
+
             <button
               type="button"
               onClick={toggleThemeQuick}

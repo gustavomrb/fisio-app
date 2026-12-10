@@ -8,6 +8,13 @@
       "when": 1796868896164,
       "tag": "0000_jazzy_chimera",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796872869688,
+      "tag": "0001_quick_agent_zero",
+      "breakpoints": true
     }
   ]
 }
