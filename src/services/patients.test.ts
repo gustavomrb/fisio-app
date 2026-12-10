@@ -21,7 +21,7 @@ describe("Serviço de Gestão de Pacientes (CRUD, busca/filtro e inativação se
   it("cadastra um Paciente com status ativo e permite consultar e editar seus dados cadastrais", async () => {
     const created = await createPatient({
       name: "  Maria Eduarda Silva  ",
-      phone: " (11) 99876-5432 ",
+      phone: " 11998765432 ",
       address: " Av. Paulista, 1000 - Apto 42 ",
       notes: " Preferência por Consulta pela manhã. ",
     });
@@ -39,14 +39,14 @@ describe("Serviço de Gestão de Pacientes (CRUD, busca/filtro e inativação se
 
     const updated = await updatePatient(created.id, {
       name: "Maria E. Silva",
-      phone: "(11) 91111-2222",
+      phone: "+55 11 34567890",
       address: "",
       notes: "Atualizou endereço para consultório.",
     });
 
     expect(updated.id).toBe(created.id);
     expect(updated.name).toBe("Maria E. Silva");
-    expect(updated.phone).toBe("(11) 91111-2222");
+    expect(updated.phone).toBe("(11) 3456-7890");
     expect(updated.address).toBeNull();
     expect(updated.notes).toBe("Atualizou endereço para consultório.");
     expect(updated.status).toBe("ativo");

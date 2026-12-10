@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Textarea } from "@/components/ui/textarea";
 
 const INITIAL_STATE: PatientActionState = { status: "idle" };
@@ -54,11 +55,10 @@ export function NewPatientForm() {
                 (opcional)
               </span>
             </Label>
-            <Input
+            <PhoneInput
               id="phone"
               name="phone"
-              type="tel"
-              placeholder="Ex.: (11) 99876-5432"
+              placeholder="(11) 99876-5432"
             />
           </div>
 

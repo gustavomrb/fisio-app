@@ -18,6 +18,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getInitials } from "@/lib/clinic-identity";
+import { formatBrazilianPhone } from "@/lib/format";
 import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
 import { cn } from "@/lib/utils";
 import { getPatientById } from "@/services/patients";
@@ -68,8 +69,11 @@ export default async function PatientDetailPage({
   }
 
   const activeTab = parseTab(resolvedSearchParams.tab);
-  const telHref = patient.phone
-    ? `tel:${patient.phone.replace(/[^\d+]/g, "")}`
+  const formattedPhone = patient.phone
+    ? formatBrazilianPhone(patient.phone)
+    : null;
+  const telHref = formattedPhone
+    ? `tel:${formattedPhone.replace(/[^\d+]/g, "")}`
     : null;
 
   return (
@@ -113,13 +117,13 @@ export default async function PatientDetailPage({
                 </span>
               </div>
 
-              {patient.phone && telHref ? (
+              {formattedPhone && telHref ? (
                 <a
                   href={telHref}
                   className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono-tabular transition-colors hover:text-foreground"
                 >
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{patient.phone}</span>
+                  <span>{formattedPhone}</span>
                 </a>
               ) : (
                 <p className="mt-0.5 text-xs text-muted-foreground">

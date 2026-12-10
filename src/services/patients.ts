@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { and, asc, eq, ilike, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
+import { formatBrazilianPhone } from "@/lib/format";
 
 export type PatientStatus = "ativo" | "inativo";
 
@@ -32,7 +33,9 @@ export const patientPayloadSchema = z.object({
     .trim()
     .min(1, "Informe o nome do Paciente.")
     .max(160, "O nome do Paciente pode ter no máximo 160 caracteres."),
-  phone: optionalTrimmedText(40),
+  phone: optionalTrimmedText(40).transform((value) =>
+    value ? formatBrazilianPhone(value) || null : null,
+  ),
   address: optionalTrimmedText(300),
   notes: optionalTrimmedText(2000),
 });

@@ -34,3 +34,25 @@ export function parseBrlInputToCents(raw: string): number | null {
 
   return Math.round(parsed * 100);
 }
+
+export function formatBrazilianPhone(raw: string): string {
+  const digitsOnly = raw.replace(/\D/g, "");
+  if (!digitsOnly) return "";
+
+  const normalized =
+    (digitsOnly.length === 12 || digitsOnly.length === 13) &&
+    digitsOnly.startsWith("55")
+      ? digitsOnly.slice(2)
+      : digitsOnly.slice(0, 11);
+
+  if (normalized.length <= 2) {
+    return `(${normalized}`;
+  }
+  if (normalized.length <= 6) {
+    return `(${normalized.slice(0, 2)}) ${normalized.slice(2)}`;
+  }
+  if (normalized.length <= 10) {
+    return `(${normalized.slice(0, 2)}) ${normalized.slice(2, 6)}-${normalized.slice(6)}`;
+  }
+  return `(${normalized.slice(0, 2)}) ${normalized.slice(2, 7)}-${normalized.slice(7, 11)}`;
+}

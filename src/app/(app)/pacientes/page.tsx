@@ -10,6 +10,7 @@ import {
 import { PatientListFilters } from "@/components/patients/patient-list-filters";
 import { Card, CardContent } from "@/components/ui/card";
 import { getInitials } from "@/lib/clinic-identity";
+import { formatBrazilianPhone } from "@/lib/format";
 import { listPatients, type PatientStatus } from "@/services/patients";
 
 interface PacientesPageProps {
@@ -116,7 +117,7 @@ export default async function PacientesPage({
                     {patient.phone ? (
                       <span className="inline-flex items-center gap-1 font-mono-tabular">
                         <Phone className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>{patient.phone}</span>
+                        <span>{formatBrazilianPhone(patient.phone)}</span>
                       </span>
                     ) : null}
                     {patient.address ? (

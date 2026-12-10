@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Textarea } from "@/components/ui/textarea";
 import type { Patient } from "@/services/patients";
 
@@ -87,12 +88,10 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
 
             <div className="space-y-1.5">
               <Label htmlFor="patient-phone">Telefone</Label>
-              <Input
+              <PhoneInput
                 id="patient-phone"
                 name="phone"
-                type="tel"
                 defaultValue={patient.phone ?? ""}
-                placeholder="(11) 99876-5432"
               />
             </div>
 
