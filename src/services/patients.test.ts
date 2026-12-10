@@ -23,14 +23,14 @@ describe("Serviço de Gestão de Pacientes (CRUD, busca/filtro e inativação se
       name: "  Maria Eduarda Silva  ",
       phone: " (11) 99876-5432 ",
       address: " Av. Paulista, 1000 - Apto 42 ",
-      notes: " Preferência por atendimento pela manhã. ",
+      notes: " Preferência por Consulta pela manhã. ",
     });
 
     expect(created.id).toBeTruthy();
     expect(created.name).toBe("Maria Eduarda Silva");
     expect(created.phone).toBe("(11) 99876-5432");
     expect(created.address).toBe("Av. Paulista, 1000 - Apto 42");
-    expect(created.notes).toBe("Preferência por atendimento pela manhã.");
+    expect(created.notes).toBe("Preferência por Consulta pela manhã.");
     expect(created.status).toBe("ativo");
     expect(created.inactivatedAt).toBeNull();
 

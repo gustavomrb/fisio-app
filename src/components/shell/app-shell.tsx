@@ -47,12 +47,11 @@ function getSectionLabel(pathname: string): string {
 
 function getContextualAction(
   pathname: string,
-): { href: string; label: string; shortLabel: string } | null {
+): { href: string; label: string } | null {
   if (pathname === "/pacientes") {
     return {
       href: "/pacientes/novo",
       label: "Novo Paciente",
-      shortLabel: "Novo",
     };
   }
   return null;

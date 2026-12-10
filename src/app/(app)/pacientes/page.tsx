@@ -9,8 +9,8 @@ import {
 } from "lucide-react";
 import { PatientListFilters } from "@/components/patients/patient-list-filters";
 import { Card, CardContent } from "@/components/ui/card";
-import { getClinicInitials } from "@/lib/clinic-identity";
-import { listPatients } from "@/services/patients";
+import { getInitials } from "@/lib/clinic-identity";
+import { listPatients, type PatientStatus } from "@/services/patients";
 
 interface PacientesPageProps {
   searchParams: Promise<{
@@ -30,28 +30,18 @@ export default async function PacientesPage({
   const params = await searchParams;
   const search = getSingleParam(params.q).trim();
   const rawStatus = getSingleParam(params.status);
-  const status: "ativo" | "inativo" =
+  const status: PatientStatus =
     rawStatus === "inativo" ? "inativo" : "ativo";
 
   const { patients, counts } = await listPatients({ search, status });
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Pacientes</h2>
-          <p className="text-xs text-muted-foreground">
-            Base de Pacientes, busca rápida, status e acesso à ficha individual.
-          </p>
-        </div>
-
-        <Link
-          href="/pacientes/novo"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Novo Paciente</span>
-        </Link>
+      <div>
+        <h2 className="text-lg font-semibold tracking-tight">Pacientes</h2>
+        <p className="text-xs text-muted-foreground">
+          Base de Pacientes, busca rápida, status e acesso à ficha individual.
+        </p>
       </div>
 
       <PatientListFilters
@@ -107,7 +97,7 @@ export default async function PacientesPage({
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-muted text-xs font-semibold text-foreground">
-                  {getClinicInitials(patient.name)}
+                  {getInitials(patient.name, "PA")}
                 </div>
 
                 <div className="min-w-0 space-y-0.5">

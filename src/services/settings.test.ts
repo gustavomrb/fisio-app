@@ -116,6 +116,21 @@ describe("Serviço de Configurações do Consultório (singleton)", () => {
     await expect(
       updateClinicSettings({
         clinicName: "Estúdio Movimento",
+        evaluationDurationMinutes: 60,
+        followUpDurationMinutes: 50,
+        evaluationClinicPriceCents: -100,
+        evaluationHomePriceCents: 0,
+        followUpClinicPriceCents: 0,
+        followUpHomePriceCents: 0,
+        scheduleStartHour: 7,
+        scheduleEndHour: 21,
+        themePreference: "system",
+      }),
+    ).rejects.toThrow(/negativo/i);
+
+    await expect(
+      updateClinicSettings({
+        clinicName: "Estúdio Movimento",
         logoDataUrl: "javascript:alert(1)",
         evaluationDurationMinutes: 60,
         followUpDurationMinutes: 50,
@@ -139,7 +154,7 @@ describe("Serviço de Configurações do Consultório (singleton)", () => {
     expect(reloaded.themePreference).toBe("light");
 
     expect(getClinicInitials("Estúdio Movimento")).toBe("EM");
-    expect(getClinicInitials("Clínica de Fisioterapia Sul")).toBe("CS");
+    expect(getClinicInitials("Estúdio de Fisioterapia Sul")).toBe("ES");
     expect(getClinicInitials("Fisio")).toBe("FI");
     expect(getClinicInitials("   ")).toBe("FA");
   });

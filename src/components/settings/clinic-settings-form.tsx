@@ -80,11 +80,6 @@ export function ClinicSettingsForm({
   return (
     <form action={formAction} className="space-y-6">
       <input type="hidden" name="logoDataUrl" value={logoDataUrl} />
-      <input
-        type="hidden"
-        name="themePreference"
-        value={initialSettings.themePreference}
-      />
 
       {/* Identidade do Consultório */}
       <Card>
@@ -248,7 +243,7 @@ export function ClinicSettingsForm({
           </CardTitle>
           <CardDescription>
             Durações pré-preenchidas ao agendar novas Consultas e faixa horária
-            visual padrão da agenda (sem impedir agendamentos fora dela).
+            visual padrão da agenda (sem impedir marcar Consultas fora dela).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

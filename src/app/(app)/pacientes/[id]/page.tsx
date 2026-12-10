@@ -17,7 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getClinicInitials } from "@/lib/clinic-identity";
+import { getInitials } from "@/lib/clinic-identity";
 import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
 import { cn } from "@/lib/utils";
 import { getPatientById } from "@/services/patients";
@@ -94,7 +94,7 @@ export default async function PatientDetailPage({
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-semibold text-foreground">
-              {getClinicInitials(patient.name)}
+              {getInitials(patient.name, "PA")}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

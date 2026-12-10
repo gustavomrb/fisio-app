@@ -51,6 +51,18 @@ export const logoDataUrlSchema = z
     },
   );
 
+const durationMinutesSchema = z
+  .number()
+  .int("A duração deve ser um número inteiro de minutos.")
+  .min(5, "A duração mínima é de 5 minutos.")
+  .max(480, "A duração máxima é de 480 minutos.");
+
+const priceCentsSchema = z
+  .number()
+  .int("O valor deve ser um número inteiro em centavos.")
+  .min(0, "O valor não pode ser negativo.")
+  .max(10_000_000, "Valor acima do limite permitido.");
+
 export const updateClinicSettingsSchema = z
   .object({
     clinicName: z
@@ -62,36 +74,12 @@ export const updateClinicSettingsSchema = z
     professionalName: optionalTrimmedText(120),
     crefito: optionalTrimmedText(60),
     logoDataUrl: logoDataUrlSchema,
-    evaluationDurationMinutes: z
-      .number()
-      .int("A duração deve ser um número inteiro de minutos.")
-      .min(5, "A duração mínima é de 5 minutos.")
-      .max(480, "A duração máxima é de 480 minutos."),
-    followUpDurationMinutes: z
-      .number()
-      .int("A duração deve ser um número inteiro de minutos.")
-      .min(5, "A duração mínima é de 5 minutos.")
-      .max(480, "A duração máxima é de 480 minutos."),
-    evaluationClinicPriceCents: z
-      .number()
-      .int("O valor deve ser um número inteiro em centavos.")
-      .min(0, "O valor não pode ser negativo.")
-      .max(10_000_000, "Valor acima do limite permitido."),
-    evaluationHomePriceCents: z
-      .number()
-      .int("O valor deve ser um número inteiro em centavos.")
-      .min(0, "O valor não pode ser negativo.")
-      .max(10_000_000, "Valor acima do limite permitido."),
-    followUpClinicPriceCents: z
-      .number()
-      .int("O valor deve ser um número inteiro em centavos.")
-      .min(0, "O valor não pode ser negativo.")
-      .max(10_000_000, "Valor acima do limite permitido."),
-    followUpHomePriceCents: z
-      .number()
-      .int("O valor deve ser um número inteiro em centavos.")
-      .min(0, "O valor não pode ser negativo.")
-      .max(10_000_000, "Valor acima do limite permitido."),
+    evaluationDurationMinutes: durationMinutesSchema,
+    followUpDurationMinutes: durationMinutesSchema,
+    evaluationClinicPriceCents: priceCentsSchema,
+    evaluationHomePriceCents: priceCentsSchema,
+    followUpClinicPriceCents: priceCentsSchema,
+    followUpHomePriceCents: priceCentsSchema,
     scheduleStartHour: z
       .number()
       .int()
@@ -102,7 +90,7 @@ export const updateClinicSettingsSchema = z
       .int()
       .min(1, "O horário final deve estar entre 01h e 23h.")
       .max(23, "O horário final deve estar entre 01h e 23h."),
-    themePreference: themePreferenceSchema,
+    themePreference: themePreferenceSchema.optional(),
   })
   .refine((data) => data.scheduleEndHour > data.scheduleStartHour, {
     message: "O horário final da agenda deve ser maior que o horário inicial.",
@@ -196,7 +184,9 @@ export async function updateClinicSettings(
       followUpHomePriceCents: parsed.followUpHomePriceCents,
       scheduleStartHour: parsed.scheduleStartHour,
       scheduleEndHour: parsed.scheduleEndHour,
-      themePreference: parsed.themePreference,
+      ...(parsed.themePreference !== undefined
+        ? { themePreference: parsed.themePreference }
+        : {}),
       updatedAt: new Date(),
     })
     .where(eq(schema.clinicSettings.id, CLINIC_SETTINGS_ID))

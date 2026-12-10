@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import type { PatientStatus } from "@/services/patients";
 
 interface PatientListFiltersProps {
   initialSearch: string;
-  initialStatus: "ativo" | "inativo";
+  initialStatus: PatientStatus;
   counts: {
     ativo: number;
     inativo: number;
@@ -25,7 +26,7 @@ export function PatientListFilters({
   const [isPending, startTransition] = React.useTransition();
 
   const navigate = React.useCallback(
-    (nextSearch: string, nextStatus: "ativo" | "inativo") => {
+    (nextSearch: string, nextStatus: PatientStatus) => {
       const params = new URLSearchParams();
       if (nextStatus !== "ativo") {
         params.set("status", nextStatus);
@@ -49,7 +50,7 @@ export function PatientListFilters({
     return () => clearTimeout(timeoutId);
   }, [search, initialSearch, initialStatus, navigate]);
 
-  function handleStatusChange(nextStatus: "ativo" | "inativo") {
+  function handleStatusChange(nextStatus: PatientStatus) {
     if (nextStatus === initialStatus) return;
     navigate(search, nextStatus);
   }

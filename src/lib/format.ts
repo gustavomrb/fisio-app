@@ -5,10 +5,6 @@ export function formatCentsToBrlInput(cents: number): string {
   return `${reais.toLocaleString("pt-BR")},${String(remainder).padStart(2, "0")}`;
 }
 
-export function formatCentsToBrl(cents: number): string {
-  return `R$ ${formatCentsToBrlInput(cents)}`;
-}
-
 export function parseBrlInputToCents(raw: string): number | null {
   const cleaned = raw
     .trim()
@@ -17,10 +13,12 @@ export function parseBrlInputToCents(raw: string): number | null {
 
   if (!cleaned) return 0;
 
-  // Accept PT-BR ("1.250,50" or "150,00" or "150") and plain dot decimals ("150.50")
   let normalized: string;
   if (cleaned.includes(",")) {
     normalized = cleaned.replaceAll(".", "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // PT-BR thousands-only format (e.g., "1.500" -> 1500.00)
+    normalized = cleaned.replaceAll(".", "");
   } else {
     normalized = cleaned;
   }

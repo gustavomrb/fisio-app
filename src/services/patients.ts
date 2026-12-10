@@ -40,12 +40,11 @@ export const patientPayloadSchema = z.object({
 export type CreatePatientInput = z.input<typeof patientPayloadSchema>;
 export type UpdatePatientInput = z.input<typeof patientPayloadSchema>;
 
-export const patientStatusFilterSchema = z.enum(["ativo", "inativo", "todos"]);
-export type PatientStatusFilter = z.infer<typeof patientStatusFilterSchema>;
+export const patientStatusSchema = z.enum(["ativo", "inativo"]);
 
 export interface ListPatientsInput {
   search?: string;
-  status?: PatientStatusFilter;
+  status?: PatientStatus;
 }
 
 export interface ListPatientsResult {
@@ -136,15 +135,12 @@ export async function updatePatient(
 export async function listPatients(
   input: ListPatientsInput = {},
 ): Promise<ListPatientsResult> {
-  const statusFilter = patientStatusFilterSchema.parse(input.status ?? "ativo");
+  const statusFilter = patientStatusSchema.parse(input.status ?? "ativo");
   const search = input.search?.trim() ?? "";
 
   const db = getDb();
 
-  const conditions: SQL[] = [];
-  if (statusFilter !== "todos") {
-    conditions.push(eq(schema.patients.status, statusFilter));
-  }
+  const conditions: SQL[] = [eq(schema.patients.status, statusFilter)];
   if (search.length > 0) {
     conditions.push(
       ilike(schema.patients.name, `%${escapeLikePattern(search)}%`),
@@ -155,7 +151,7 @@ export async function listPatients(
     db
       .select()
       .from(schema.patients)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .where(and(...conditions))
       .orderBy(asc(sql`lower(${schema.patients.name})`), asc(schema.patients.createdAt)),
     db
       .select({

@@ -56,15 +56,6 @@ export async function updateClinicSettingsAction(
     };
   }
 
-  const rawTheme = String(formData.get("themePreference") ?? "system");
-  const parsedTheme = themePreferenceSchema.safeParse(rawTheme);
-  if (!parsedTheme.success) {
-    return {
-      status: "error",
-      message: "Preferência de tema inválida.",
-    };
-  }
-
   try {
     await updateClinicSettings({
       clinicName: String(formData.get("clinicName") ?? ""),
@@ -84,7 +75,6 @@ export async function updateClinicSettingsAction(
       followUpHomePriceCents: followUpHomeCents,
       scheduleStartHour: parseIntegerField(formData.get("scheduleStartHour")),
       scheduleEndHour: parseIntegerField(formData.get("scheduleEndHour")),
-      themePreference: parsedTheme.data,
     });
 
     revalidatePath("/", "layout");
