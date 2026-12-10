@@ -2,13 +2,13 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   addDays,
   addMonths,
   formatDayPartsPtBr,
   getWeekDates,
+  NEW_CONSULTATION_EVENT,
 } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type { Consultation } from "@/services/consultations";
@@ -32,7 +32,7 @@ interface AgendaWorkspaceProps {
   todayIso: string;
   modalityFilter: AgendaModalityFilter;
   consultations: Consultation[];
-  allDayDomicilios: Consultation[];
+  allDayConsultations: Consultation[];
   patients: AgendaPatientOption[];
   clinicDefaults: AgendaClinicDefaults;
   initialOpenCreate?: boolean;
@@ -77,7 +77,7 @@ export function AgendaWorkspace({
   todayIso,
   modalityFilter,
   consultations,
-  allDayDomicilios,
+  allDayConsultations,
   patients,
   clinicDefaults,
   initialOpenCreate = false,
@@ -121,9 +121,9 @@ export function AgendaWorkspace({
         initialStartTime: "09:00",
       });
     }
-    window.addEventListener("fisio:new-consultation", handleOpenNew);
+    window.addEventListener(NEW_CONSULTATION_EVENT, handleOpenNew);
     return () =>
-      window.removeEventListener("fisio:new-consultation", handleOpenNew);
+      window.removeEventListener(NEW_CONSULTATION_EVENT, handleOpenNew);
   }, [selectedDate]);
 
   React.useEffect(() => {
@@ -196,22 +196,10 @@ export function AgendaWorkspace({
     <div className="space-y-4">
       {/* Cabeçalho e Barra de Controles */}
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold tracking-tight capitalize">
-              {formatPeriodTitle(view, selectedDate)}
-            </h2>
-          </div>
-
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => openCreate(selectedDate, "09:00")}
-            className="hidden sm:inline-flex"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Nova Consulta</span>
-          </Button>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight capitalize">
+            {formatPeriodTitle(view, selectedDate)}
+          </h2>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface p-2.5">
@@ -323,8 +311,9 @@ export function AgendaWorkspace({
         <AgendaDayView
           selectedDate={selectedDate}
           todayIso={todayIso}
+          modalityFilter={modalityFilter}
           consultations={consultations}
-          allDayDomicilios={allDayDomicilios}
+          allDayConsultations={allDayConsultations}
           scheduleStartHour={clinicDefaults.scheduleStartHour}
           scheduleEndHour={clinicDefaults.scheduleEndHour}
           selectedId={selectedId}

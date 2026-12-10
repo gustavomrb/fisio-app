@@ -22,6 +22,7 @@ import {
   getClinicInitials,
   type ThemePreference,
 } from "@/lib/clinic-identity";
+import { NEW_CONSULTATION_EVENT } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 
 interface AppShellProps {
@@ -45,14 +46,18 @@ function getSectionLabel(pathname: string): string {
   return "Agenda";
 }
 
-function getContextualAction(
-  pathname: string,
-): { href: string; label: string; eventName?: string } | null {
+interface ContextualAction {
+  href: string;
+  label: string;
+  eventName?: string;
+}
+
+function getContextualAction(pathname: string): ContextualAction | null {
   if (pathname === "/agenda") {
     return {
       href: "/agenda?nova=1",
       label: "Nova Consulta",
-      eventName: "fisio:new-consultation",
+      eventName: NEW_CONSULTATION_EVENT,
     };
   }
   if (pathname === "/pacientes") {
@@ -62,6 +67,34 @@ function getContextualAction(
     };
   }
   return null;
+}
+
+function ContextualActionButton({
+  action,
+  className,
+}: {
+  action: ContextualAction;
+  className: string;
+}) {
+  if (action.eventName) {
+    const eventName = action.eventName;
+    return (
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent(eventName))}
+        className={cn(className, "cursor-pointer")}
+      >
+        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{action.label}</span>
+      </button>
+    );
+  }
+  return (
+    <Link href={action.href} className={className}>
+      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+      <span>{action.label}</span>
+    </Link>
+  );
 }
 
 export function AppShell({
@@ -211,28 +244,10 @@ export function AppShell({
 
           <div className="flex items-center gap-2">
             {contextualAction ? (
-              contextualAction.eventName ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent(contextualAction.eventName!),
-                    )
-                  }
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{contextualAction.label}</span>
-                </button>
-              ) : (
-                <Link
-                  href={contextualAction.href}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{contextualAction.label}</span>
-                </Link>
-              )
+              <ContextualActionButton
+                action={contextualAction}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+              />
             ) : null}
 
             <div
@@ -274,28 +289,10 @@ export function AppShell({
 
           <div className="flex items-center gap-1">
             {contextualAction ? (
-              contextualAction.eventName ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent(contextualAction.eventName!),
-                    )
-                  }
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{contextualAction.label}</span>
-                </button>
-              ) : (
-                <Link
-                  href={contextualAction.href}
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{contextualAction.label}</span>
-                </Link>
-              )
+              <ContextualActionButton
+                action={contextualAction}
+                className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+              />
             ) : null}
 
             <button

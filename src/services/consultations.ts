@@ -130,22 +130,42 @@ export class ConsultationConflictError extends Error {
 
 const BLOCKING_STATUSES: ConsultationStatus[] = ["agendada", "realizada"];
 
-function toAbsoluteInterval(
-  scheduledDate: string,
-  startTime: string,
-  durationMinutes: number,
-): { start: number; end: number } {
-  const start =
-    isoDateToDayNumber(scheduledDate) * 1440 + parseTimeToMinutes(startTime);
-  return { start, end: start + durationMinutes };
-}
-
-export async function findConflictingConsultations(params: {
+interface ConsultationSlot {
   scheduledDate: string;
   startTime: string;
   durationMinutes: number;
-  excludeConsultationId?: string;
-}): Promise<ConsultationConflictItem[]> {
+}
+
+function isBlockingStatus(status: string): boolean {
+  return (BLOCKING_STATUSES as string[]).includes(status);
+}
+
+function toAbsoluteInterval(slot: ConsultationSlot): {
+  start: number;
+  end: number;
+} {
+  const start =
+    isoDateToDayNumber(slot.scheduledDate) * 1440 +
+    parseTimeToMinutes(slot.startTime);
+  return { start, end: start + slot.durationMinutes };
+}
+
+function queryConsultationsWithPatient(db: ReturnType<typeof getDb>) {
+  return db
+    .select({
+      consultation: schema.consultations,
+      patient: schema.patients,
+    })
+    .from(schema.consultations)
+    .innerJoin(
+      schema.patients,
+      eq(schema.consultations.patientId, schema.patients.id),
+    );
+}
+
+export async function findConflictingConsultations(
+  params: ConsultationSlot & { excludeConsultationId?: string },
+): Promise<ConsultationConflictItem[]> {
   const db = getDb();
   const candidateDates = [
     addDays(params.scheduledDate, -1),
@@ -161,16 +181,7 @@ export async function findConflictingConsultations(params: {
     conditions.push(ne(schema.consultations.id, params.excludeConsultationId));
   }
 
-  const rows = await db
-    .select({
-      consultation: schema.consultations,
-      patient: schema.patients,
-    })
-    .from(schema.consultations)
-    .innerJoin(
-      schema.patients,
-      eq(schema.consultations.patientId, schema.patients.id),
-    )
+  const rows = await queryConsultationsWithPatient(db)
     .where(and(...conditions))
     .orderBy(
       asc(schema.consultations.scheduledDate),
@@ -178,19 +189,15 @@ export async function findConflictingConsultations(params: {
       asc(schema.consultations.createdAt),
     );
 
-  const target = toAbsoluteInterval(
-    params.scheduledDate,
-    params.startTime,
-    params.durationMinutes,
-  );
+  const target = toAbsoluteInterval(params);
 
   const conflicts: ConsultationConflictItem[] = [];
   for (const row of rows) {
-    const existing = toAbsoluteInterval(
-      row.consultation.scheduledDate,
-      row.consultation.startTime,
-      row.consultation.durationMinutes,
-    );
+    const existing = toAbsoluteInterval({
+      scheduledDate: row.consultation.scheduledDate,
+      startTime: row.consultation.startTime,
+      durationMinutes: row.consultation.durationMinutes,
+    });
     if (target.start < existing.end && existing.start < target.end) {
       conflicts.push({
         id: row.consultation.id,
@@ -218,6 +225,20 @@ export async function findConflictingConsultations(params: {
   }
 
   return conflicts;
+}
+
+async function assertNoConflict(
+  slot: ConsultationSlot,
+  options: { allowConflict: boolean; excludeConsultationId?: string },
+): Promise<void> {
+  if (options.allowConflict) return;
+  const conflicts = await findConflictingConsultations({
+    ...slot,
+    excludeConsultationId: options.excludeConsultationId,
+  });
+  if (conflicts.length > 0) {
+    throw new ConsultationConflictError(conflicts);
+  }
 }
 
 export interface Consultation {
@@ -302,16 +323,7 @@ export async function getConsultationById(
   const db = getDb();
   const [settings, rows] = await Promise.all([
     getClinicSettings(),
-    db
-      .select({
-        consultation: schema.consultations,
-        patient: schema.patients,
-      })
-      .from(schema.consultations)
-      .innerJoin(
-        schema.patients,
-        eq(schema.consultations.patientId, schema.patients.id),
-      )
+    queryConsultationsWithPatient(db)
       .where(eq(schema.consultations.id, trimmedId))
       .limit(1),
   ]);
@@ -345,16 +357,14 @@ export async function createConsultation(
   const addressOverride =
     parsed.modality === "domicilio" ? parsed.addressOverride : null;
 
-  if (!parsed.allowConflict) {
-    const conflicts = await findConflictingConsultations({
+  await assertNoConflict(
+    {
       scheduledDate: parsed.scheduledDate,
       startTime: parsed.startTime,
       durationMinutes,
-    });
-    if (conflicts.length > 0) {
-      throw new ConsultationConflictError(conflicts);
-    }
-  }
+    },
+    { allowConflict: parsed.allowConflict },
+  );
 
   const [created] = await db
     .insert(schema.consultations)
@@ -446,19 +456,15 @@ export async function updateConsultation(
     throw new Error("Paciente não encontrado.");
   }
 
-  const isBlockingStatus =
-    current.status === "agendada" || current.status === "realizada";
-
-  if (isBlockingStatus && !parsed.allowConflict) {
-    const conflicts = await findConflictingConsultations({
-      scheduledDate: parsed.scheduledDate,
-      startTime: parsed.startTime,
-      durationMinutes: parsed.durationMinutes,
-      excludeConsultationId: id,
-    });
-    if (conflicts.length > 0) {
-      throw new ConsultationConflictError(conflicts);
-    }
+  if (isBlockingStatus(current.status)) {
+    await assertNoConflict(
+      {
+        scheduledDate: parsed.scheduledDate,
+        startTime: parsed.startTime,
+        durationMinutes: parsed.durationMinutes,
+      },
+      { allowConflict: parsed.allowConflict, excludeConsultationId: id },
+    );
   }
 
   const addressOverride =
@@ -497,16 +503,7 @@ export async function rescheduleConsultation(
   const db = getDb();
 
   const [existingRows, settings] = await Promise.all([
-    db
-      .select({
-        consultation: schema.consultations,
-        patient: schema.patients,
-      })
-      .from(schema.consultations)
-      .innerJoin(
-        schema.patients,
-        eq(schema.consultations.patientId, schema.patients.id),
-      )
+    queryConsultationsWithPatient(db)
       .where(eq(schema.consultations.id, id))
       .limit(1),
     getClinicSettings(),
@@ -519,20 +516,16 @@ export async function rescheduleConsultation(
 
   const nextDuration =
     parsed.durationMinutes ?? existing.consultation.durationMinutes;
-  const isBlockingStatus =
-    existing.consultation.status === "agendada" ||
-    existing.consultation.status === "realizada";
 
-  if (isBlockingStatus && !parsed.allowConflict) {
-    const conflicts = await findConflictingConsultations({
-      scheduledDate: parsed.scheduledDate,
-      startTime: parsed.startTime,
-      durationMinutes: nextDuration,
-      excludeConsultationId: id,
-    });
-    if (conflicts.length > 0) {
-      throw new ConsultationConflictError(conflicts);
-    }
+  if (isBlockingStatus(existing.consultation.status)) {
+    await assertNoConflict(
+      {
+        scheduledDate: parsed.scheduledDate,
+        startTime: parsed.startTime,
+        durationMinutes: nextDuration,
+      },
+      { allowConflict: parsed.allowConflict, excludeConsultationId: id },
+    );
   }
 
   const [updated] = await db
@@ -582,16 +575,7 @@ export async function listConsultationsByDateRange(
 
   const [settings, rows] = await Promise.all([
     getClinicSettings(),
-    db
-      .select({
-        consultation: schema.consultations,
-        patient: schema.patients,
-      })
-      .from(schema.consultations)
-      .innerJoin(
-        schema.patients,
-        eq(schema.consultations.patientId, schema.patients.id),
-      )
+    queryConsultationsWithPatient(db)
       .where(and(...conditions))
       .orderBy(
         asc(schema.consultations.scheduledDate),
@@ -651,16 +635,7 @@ export async function listConsultationsByPatient(
   const db = getDb();
   const [settings, rows] = await Promise.all([
     getClinicSettings(),
-    db
-      .select({
-        consultation: schema.consultations,
-        patient: schema.patients,
-      })
-      .from(schema.consultations)
-      .innerJoin(
-        schema.patients,
-        eq(schema.consultations.patientId, schema.patients.id),
-      )
+    queryConsultationsWithPatient(db)
       .where(eq(schema.consultations.patientId, trimmedId))
       .orderBy(
         desc(schema.consultations.scheduledDate),

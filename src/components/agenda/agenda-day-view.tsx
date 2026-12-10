@@ -5,13 +5,10 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
-  CloudSun,
   MapPin,
-  Moon,
   Plus,
   RotateCcw,
   Route,
-  Sun,
 } from "lucide-react";
 import { updateConsultationStatusAction } from "@/app/actions/consultations";
 import { Button } from "@/components/ui/button";
@@ -21,7 +18,6 @@ import {
   getShiftForTime,
   getWeekDates,
   SCHEDULE_SHIFTS,
-  type ScheduleShift,
 } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
@@ -32,6 +28,7 @@ import {
   CONSULTATION_TYPE_LABELS,
   ModalityBadge,
   RouteShortcuts,
+  SHIFT_ICONS,
   StatusBadge,
 } from "./consultation-badges";
 import { ConsultationDetailPanel } from "./consultation-detail-panel";
@@ -39,8 +36,9 @@ import { ConsultationDetailPanel } from "./consultation-detail-panel";
 interface AgendaDayViewProps {
   selectedDate: string;
   todayIso: string;
+  modalityFilter: "todas" | "consultorio" | "domicilio";
   consultations: Consultation[];
-  allDayDomicilios: Consultation[];
+  allDayConsultations: Consultation[];
   scheduleStartHour: number;
   scheduleEndHour: number;
   selectedId: string | null;
@@ -53,17 +51,12 @@ interface AgendaDayViewProps {
   onConsultationUpdated: (updated: Consultation) => void;
 }
 
-const SHIFT_ICONS: Record<ScheduleShift, typeof Sun> = {
-  manha: Sun,
-  tarde: CloudSun,
-  noite: Moon,
-};
-
 export function AgendaDayView({
   selectedDate,
   todayIso,
+  modalityFilter,
   consultations,
-  allDayDomicilios,
+  allDayConsultations,
   scheduleStartHour,
   scheduleEndHour,
   selectedId,
@@ -82,10 +75,7 @@ export function AgendaDayView({
   );
 
   const nextConsultation = React.useMemo(
-    () =>
-      consultations.find((c) => c.status === "agendada") ??
-      consultations[0] ??
-      null,
+    () => consultations.find((c) => c.status === "agendada") ?? null,
     [consultations],
   );
 
@@ -94,20 +84,22 @@ export function AgendaDayView({
       const found = consultations.find((c) => c.id === selectedId);
       if (found) return found;
     }
-    return nextConsultation;
+    return nextConsultation ?? consultations[0] ?? null;
   }, [consultations, selectedId, nextConsultation]);
 
-  const activeDomicilios = React.useMemo(
-    () =>
-      allDayDomicilios.filter(
-        (c) => c.status === "agendada" || c.status === "realizada",
-      ),
-    [allDayDomicilios],
-  );
+  const activeDomicilios = React.useMemo(() => {
+    if (modalityFilter === "consultorio") return [];
+    return allDayConsultations.filter(
+      (c) =>
+        c.modality === "domicilio" &&
+        (c.status === "agendada" || c.status === "realizada"),
+    );
+  }, [allDayConsultations, modalityFilter]);
 
   const freeGaps = React.useMemo(
-    () => computeFreeGaps(consultations, scheduleStartHour, scheduleEndHour),
-    [consultations, scheduleStartHour, scheduleEndHour],
+    () =>
+      computeFreeGaps(allDayConsultations, scheduleStartHour, scheduleEndHour),
+    [allDayConsultations, scheduleStartHour, scheduleEndHour],
   );
 
   async function quickStatus(

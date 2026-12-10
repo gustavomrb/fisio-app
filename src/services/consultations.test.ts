@@ -22,7 +22,7 @@ describe("Serviço de Consultas (Agenda, Conflitos, Remarcação e Desfechos)", 
     await closeDb();
   });
 
-  it("cria Consulta com duração padrão das Configurações, herda endereço do Consultório ou do Paciente e permite sobrescrita e agendamento fora da faixa visual", async () => {
+  it("cria Consulta com duração padrão das Configurações, herda endereço do Consultório ou do Paciente e permite sobrescrita e marcar Consulta fora da faixa visual", async () => {
     await updateClinicSettings({
       clinicName: "Estúdio Fisio",
       clinicAddress: "Rua das Flores, 120 - Sala 4",

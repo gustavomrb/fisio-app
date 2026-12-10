@@ -1,19 +1,32 @@
 import {
+  AlertCircle,
   Building2,
   CheckCircle2,
   Clock,
+  CloudSun,
   Home,
+  Moon,
   Navigation,
+  Sun,
   XCircle,
-  AlertCircle,
 } from "lucide-react";
 import type {
   ConsultationModality,
   ConsultationType,
 } from "@/lib/clinic-identity";
 import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
+import type { ScheduleShift } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
-import type { ConsultationStatus } from "@/services/consultations";
+import type {
+  Consultation,
+  ConsultationStatus,
+} from "@/services/consultations";
+
+export const SHIFT_ICONS: Record<ScheduleShift, typeof Sun> = {
+  manha: Sun,
+  tarde: CloudSun,
+  noite: Moon,
+};
 
 export const CONSULTATION_TYPE_LABELS: Record<ConsultationType, string> = {
   avaliacao: "Avaliação",
@@ -145,5 +158,40 @@ export function RouteShortcuts({
         <span>Waze</span>
       </a>
     </div>
+  );
+}
+
+export function MobileConsultationRow({
+  consultation,
+  onSelect,
+}: {
+  consultation: Consultation;
+  onSelect: (consultation: Consultation) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(consultation)}
+      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-surface-muted/40 cursor-pointer"
+    >
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex items-center gap-2">
+          <span className="font-mono-tabular text-xs font-semibold">
+            {consultation.startTime}
+          </span>
+          <span
+            className={cn(
+              "truncate text-sm font-medium",
+              consultation.status === "cancelada" &&
+                "text-muted-foreground line-through",
+            )}
+          >
+            {consultation.patientName}
+          </span>
+        </div>
+        <ModalityBadge modality={consultation.modality} compact />
+      </div>
+      <StatusBadge status={consultation.status} />
+    </button>
   );
 }

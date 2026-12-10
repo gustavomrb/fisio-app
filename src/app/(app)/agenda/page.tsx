@@ -60,29 +60,28 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
     endDate = grid[grid.length - 1].date;
   }
 
-  const [
-    settings,
-    consultations,
-    allDayDomicilios,
-    activePatients,
-    inactivePatients,
-  ] = await Promise.all([
-    getClinicSettings(),
-    listConsultationsByDateRange({
-      startDate,
-      endDate,
-      modality: modalityFilter === "todas" ? undefined : modalityFilter,
-    }),
-    view === "day"
-      ? listConsultationsByDateRange({
-          startDate: selectedDate,
-          endDate: selectedDate,
-          modality: "domicilio",
-        })
-      : Promise.resolve([]),
-    listPatients({ status: "ativo" }),
-    listPatients({ status: "inativo" }),
-  ]);
+  const [settings, rangeConsultations, activePatients, inactivePatients] =
+    await Promise.all([
+      getClinicSettings(),
+      listConsultationsByDateRange({
+        startDate,
+        endDate,
+        // In day view, fetch all modalities so free-gap chips never advertise
+        // slots occupied by the other modality, then filter for display below.
+        modality:
+          view === "day" || modalityFilter === "todas"
+            ? undefined
+            : modalityFilter,
+      }),
+      listPatients({ status: "ativo" }),
+      listPatients({ status: "inativo" }),
+    ]);
+
+  const allDayConsultations = view === "day" ? rangeConsultations : [];
+  const consultations =
+    view === "day" && modalityFilter !== "todas"
+      ? rangeConsultations.filter((c) => c.modality === modalityFilter)
+      : rangeConsultations;
 
   const patientOptions = [
     ...activePatients.patients,
@@ -101,7 +100,7 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       todayIso={todayIso}
       modalityFilter={modalityFilter}
       consultations={consultations}
-      allDayDomicilios={allDayDomicilios}
+      allDayConsultations={allDayConsultations}
       patients={patientOptions}
       clinicDefaults={{
         clinicName: settings.clinicName,

@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { formatDayPartsPtBr, getMonthGridDates } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type { Consultation } from "@/services/consultations";
-import { ModalityBadge, StatusBadge } from "./consultation-badges";
+import { MobileConsultationRow } from "./consultation-badges";
 
 interface AgendaMonthViewProps {
   selectedDate: string;
@@ -244,31 +244,11 @@ export function AgendaMonthView({
           ) : (
             <div className="divide-y divide-border">
               {selectedDayItems.map((c) => (
-                <button
+                <MobileConsultationRow
                   key={c.id}
-                  type="button"
-                  onClick={() => onSelectConsultation(c)}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-surface-muted/40 cursor-pointer"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-tabular text-xs font-semibold">
-                        {c.startTime}
-                      </span>
-                      <span
-                        className={cn(
-                          "truncate text-sm font-medium",
-                          c.status === "cancelada" &&
-                            "text-muted-foreground line-through",
-                        )}
-                      >
-                        {c.patientName}
-                      </span>
-                    </div>
-                    <ModalityBadge modality={c.modality} compact />
-                  </div>
-                  <StatusBadge status={c.status} />
-                </button>
+                  consultation={c}
+                  onSelect={onSelectConsultation}
+                />
               ))}
             </div>
           )}
