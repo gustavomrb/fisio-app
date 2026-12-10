@@ -15,6 +15,13 @@
       "when": 1796872869688,
       "tag": "0001_quick_agent_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796945531512,
+      "tag": "0002_panoramic_patch",
+      "breakpoints": true
     }
   ]
 }

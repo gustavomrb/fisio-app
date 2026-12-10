@@ -1,0 +1,325 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  CalendarClock,
+  Check,
+  Clock,
+  ExternalLink,
+  MapPin,
+  Pencil,
+  Phone,
+  X,
+} from "lucide-react";
+import { updateConsultationStatusAction } from "@/app/actions/consultations";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { formatBrazilianPhone } from "@/lib/format";
+import { formatDayPartsPtBr, formatIsoDatePtBr } from "@/lib/schedule";
+import { cn } from "@/lib/utils";
+import type {
+  Consultation,
+  ConsultationStatus,
+} from "@/services/consultations";
+import {
+  CONSULTATION_STATUS_LABELS,
+  CONSULTATION_TYPE_LABELS,
+  ModalityBadge,
+  RouteShortcuts,
+  StatusBadge,
+} from "./consultation-badges";
+
+interface ConsultationDetailPanelProps {
+  consultation: Consultation;
+  onUpdated: (updated: Consultation) => void;
+  onReschedule: (consultation: Consultation) => void;
+  onEdit: (consultation: Consultation) => void;
+  onClose?: () => void;
+}
+
+const ALL_STATUSES: ConsultationStatus[] = [
+  "agendada",
+  "realizada",
+  "falta",
+  "cancelada",
+];
+
+export function ConsultationDetailPanel({
+  consultation,
+  onUpdated,
+  onReschedule,
+  onEdit,
+  onClose,
+}: ConsultationDetailPanelProps) {
+  const [pendingStatus, setPendingStatus] =
+    React.useState<ConsultationStatus | null>(null);
+  const [noteTarget, setNoteTarget] = React.useState<
+    "falta" | "cancelada" | null
+  >(null);
+  const [statusNote, setStatusNote] = React.useState(
+    consultation.statusNote ?? "",
+  );
+  const [error, setError] = React.useState<string | null>(null);
+
+  const dayParts = formatDayPartsPtBr(consultation.scheduledDate);
+  const formattedPhone = consultation.patientPhone
+    ? formatBrazilianPhone(consultation.patientPhone)
+    : null;
+  const telHref = formattedPhone
+    ? `tel:${formattedPhone.replace(/[^\d+]/g, "")}`
+    : null;
+
+  async function applyStatus(
+    nextStatus: ConsultationStatus,
+    note?: string | null,
+  ) {
+    setPendingStatus(nextStatus);
+    setError(null);
+    try {
+      const result = await updateConsultationStatusAction(consultation.id, {
+        status: nextStatus,
+        statusNote:
+          nextStatus === "cancelada" || nextStatus === "falta"
+            ? (note ?? null)
+            : null,
+      });
+      if (result.status === "success") {
+        onUpdated(result.consultation);
+        if (nextStatus === "cancelada" || nextStatus === "falta") {
+          setNoteTarget(nextStatus);
+        } else {
+          setNoteTarget(null);
+        }
+      } else {
+        setError(result.message);
+      }
+    } finally {
+      setPendingStatus(null);
+    }
+  }
+
+  const showNoteEditor =
+    noteTarget !== null ||
+    consultation.status === "cancelada" ||
+    consultation.status === "falta";
+  const activeNoteStatus: "cancelada" | "falta" =
+    noteTarget ??
+    (consultation.status === "falta" ? "falta" : "cancelada");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ModalityBadge modality={consultation.modality} />
+            <StatusBadge status={consultation.status} />
+          </div>
+          <Link
+            href={`/pacientes/${consultation.patientId}`}
+            className="group inline-flex items-center gap-1.5 text-base font-semibold tracking-tight hover:underline underline-offset-4"
+          >
+            <span className="truncate">{consultation.patientName}</span>
+            <ExternalLink
+              className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
+              aria-hidden="true"
+            />
+          </Link>
+          {formattedPhone && telHref ? (
+            <div>
+              <a
+                href={telHref}
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono-tabular hover:text-foreground"
+              >
+                <Phone className="h-3 w-3" aria-hidden="true" />
+                <span>{formattedPhone}</span>
+              </a>
+            </div>
+          ) : null}
+        </div>
+
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar detalhes"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-surface-muted/60 p-3 text-xs">
+        <div>
+          <p className="text-[11px] text-muted-foreground">Data</p>
+          <p className="font-medium capitalize">
+            {dayParts.weekdayShort}, {formatIsoDatePtBr(consultation.scheduledDate)}
+          </p>
+        </div>
+        <div>
+          <p className="text-[11px] text-muted-foreground">Horário</p>
+          <p className="font-mono-tabular font-medium">
+            {consultation.startTime} – {consultation.endTime} (
+            {consultation.durationMinutes} min)
+          </p>
+        </div>
+        <div className="col-span-2 pt-1 border-t border-border/70">
+          <p className="text-[11px] text-muted-foreground">Tipo</p>
+          <p className="font-medium">
+            {CONSULTATION_TYPE_LABELS[consultation.type]}
+          </p>
+        </div>
+      </div>
+
+      {/* Endereço e atalhos de rota */}
+      <div
+        className={cn(
+          "rounded-lg border p-3 text-xs space-y-2",
+          consultation.modality === "domicilio"
+            ? "border-domicilio-border bg-domicilio-soft/50"
+            : "border-border bg-consultorio-soft/40",
+        )}
+      >
+        <div className="flex items-start gap-2">
+          <MapPin
+            className={cn(
+              "mt-0.5 h-3.5 w-3.5 shrink-0",
+              consultation.modality === "domicilio"
+                ? "text-domicilio"
+                : "text-consultorio",
+            )}
+            aria-hidden="true"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-foreground">
+              {consultation.modality === "domicilio"
+                ? consultation.addressOverride
+                  ? "Endereço sobrescrito nesta Consulta"
+                  : "Endereço do Paciente"
+                : "Endereço do Consultório"}
+            </p>
+            <p className="text-muted-foreground break-words">
+              {consultation.effectiveAddress || "Endereço não informado"}
+            </p>
+          </div>
+        </div>
+
+        {consultation.modality === "domicilio" &&
+        consultation.effectiveAddress ? (
+          <RouteShortcuts address={consultation.effectiveAddress} />
+        ) : null}
+      </div>
+
+      {/* Desfecho em 1 toque (livremente reversível) */}
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-muted-foreground">
+          Desfecho (1 toque, reversível)
+        </p>
+        <div className="grid grid-cols-2 gap-1.5">
+          {ALL_STATUSES.map((st) => {
+            const isCurrent = consultation.status === st;
+            const isLoading = pendingStatus === st;
+            return (
+              <button
+                key={st}
+                type="button"
+                disabled={pendingStatus !== null}
+                onClick={() => void applyStatus(st, statusNote)}
+                className={cn(
+                  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60",
+                  isCurrent
+                    ? st === "realizada"
+                      ? "border-ok/40 bg-ok-soft text-ok"
+                      : st === "falta"
+                        ? "border-danger-border bg-danger-soft text-danger"
+                        : st === "cancelada"
+                          ? "border-border-strong bg-surface-muted text-foreground"
+                          : "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-surface text-foreground hover:bg-surface-muted",
+                )}
+              >
+                {isCurrent ? (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Clock className="h-3 w-3 opacity-50" aria-hidden="true" />
+                )}
+                <span>
+                  {isLoading ? "..." : CONSULTATION_STATUS_LABELS[st]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {showNoteEditor ? (
+          <div className="space-y-1.5 rounded-md border border-border bg-surface-muted/50 p-2.5">
+            <label
+              htmlFor={`status-note-${consultation.id}`}
+              className="block text-[11px] font-medium text-muted-foreground"
+            >
+              Observação curta opcional ({CONSULTATION_STATUS_LABELS[activeNoteStatus]})
+            </label>
+            <div className="flex items-center gap-1.5">
+              <Input
+                id={`status-note-${consultation.id}`}
+                value={statusNote}
+                onChange={(e) => setStatusNote(e.target.value)}
+                placeholder="Ex.: paciente avisou que teve imprevisto"
+                maxLength={500}
+                className="h-8 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pendingStatus !== null}
+                onClick={() => void applyStatus(activeNoteStatus, statusNote)}
+                className="h-8 shrink-0 text-xs"
+              >
+                Salvar nota
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="text-xs text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Ações secundárias */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onReschedule(consultation)}
+          className="flex-1"
+        >
+          <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Remarcar</span>
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onEdit(consultation)}
+          className="flex-1"
+        >
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Editar</span>
+        </Button>
+        <Link
+          href={`/pacientes/${consultation.patientId}?tab=consultas`}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-surface-muted/50 px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+        >
+          <span>Abrir ficha do Paciente</span>
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      </div>
+    </div>
+  );
+}

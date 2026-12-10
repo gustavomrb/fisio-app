@@ -47,7 +47,14 @@ function getSectionLabel(pathname: string): string {
 
 function getContextualAction(
   pathname: string,
-): { href: string; label: string } | null {
+): { href: string; label: string; eventName?: string } | null {
+  if (pathname === "/agenda") {
+    return {
+      href: "/agenda?nova=1",
+      label: "Nova Consulta",
+      eventName: "fisio:new-consultation",
+    };
+  }
   if (pathname === "/pacientes") {
     return {
       href: "/pacientes/novo",
@@ -204,13 +211,28 @@ export function AppShell({
 
           <div className="flex items-center gap-2">
             {contextualAction ? (
-              <Link
-                href={contextualAction.href}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{contextualAction.label}</span>
-              </Link>
+              contextualAction.eventName ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent(contextualAction.eventName!),
+                    )
+                  }
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{contextualAction.label}</span>
+                </button>
+              ) : (
+                <Link
+                  href={contextualAction.href}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{contextualAction.label}</span>
+                </Link>
+              )
             ) : null}
 
             <div
@@ -252,13 +274,28 @@ export function AppShell({
 
           <div className="flex items-center gap-1">
             {contextualAction ? (
-              <Link
-                href={contextualAction.href}
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{contextualAction.label}</span>
-              </Link>
+              contextualAction.eventName ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent(contextualAction.eventName!),
+                    )
+                  }
+                  className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{contextualAction.label}</span>
+                </button>
+              ) : (
+                <Link
+                  href={contextualAction.href}
+                  className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{contextualAction.label}</span>
+                </Link>
+              )
             ) : null}
 
             <button

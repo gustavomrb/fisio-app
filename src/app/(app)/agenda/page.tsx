@@ -1,45 +1,118 @@
-import { Calendar } from "lucide-react";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  AgendaWorkspace,
+  type AgendaModalityFilter,
+  type AgendaViewMode,
+} from "@/components/agenda/agenda-workspace";
+import {
+  getMonthGridDates,
+  getTodayIsoDate,
+  getWeekDates,
+  isValidIsoDate,
+} from "@/lib/schedule";
+import { listConsultationsByDateRange } from "@/services/consultations";
+import { listPatients } from "@/services/patients";
+import { getClinicSettings } from "@/services/settings";
 
-export default function AgendaPage() {
+interface AgendaPageProps {
+  searchParams: Promise<{
+    view?: string | string[];
+    date?: string | string[];
+    modality?: string | string[];
+    nova?: string | string[];
+    pacienteId?: string | string[];
+  }>;
+}
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function parseView(raw: string | undefined): AgendaViewMode {
+  if (raw === "week" || raw === "month" || raw === "day") return raw;
+  return "day";
+}
+
+function parseModality(raw: string | undefined): AgendaModalityFilter {
+  if (raw === "consultorio" || raw === "domicilio") return raw;
+  return "todas";
+}
+
+export default async function AgendaPage({ searchParams }: AgendaPageProps) {
+  const resolved = await searchParams;
+  const todayIso = getTodayIsoDate();
+  const rawDate = firstParam(resolved.date);
+  const selectedDate =
+    rawDate && isValidIsoDate(rawDate) ? rawDate : todayIso;
+  const view = parseView(firstParam(resolved.view));
+  const modalityFilter = parseModality(firstParam(resolved.modality));
+  const openCreate = firstParam(resolved.nova) === "1";
+  const initialPatientId = firstParam(resolved.pacienteId);
+
+  let startDate = selectedDate;
+  let endDate = selectedDate;
+  if (view === "week") {
+    const week = getWeekDates(selectedDate);
+    startDate = week[0];
+    endDate = week[6];
+  } else if (view === "month") {
+    const grid = getMonthGridDates(selectedDate);
+    startDate = grid[0].date;
+    endDate = grid[grid.length - 1].date;
+  }
+
+  const [
+    settings,
+    consultations,
+    allDayDomicilios,
+    activePatients,
+    inactivePatients,
+  ] = await Promise.all([
+    getClinicSettings(),
+    listConsultationsByDateRange({
+      startDate,
+      endDate,
+      modality: modalityFilter === "todas" ? undefined : modalityFilter,
+    }),
+    view === "day"
+      ? listConsultationsByDateRange({
+          startDate: selectedDate,
+          endDate: selectedDate,
+          modality: "domicilio",
+        })
+      : Promise.resolve([]),
+    listPatients({ status: "ativo" }),
+    listPatients({ status: "inativo" }),
+  ]);
+
+  const patientOptions = [
+    ...activePatients.patients,
+    ...inactivePatients.patients,
+  ].map((p) => ({
+    id: p.id,
+    name: p.name,
+    address: p.address,
+    status: p.status,
+  }));
+
   return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">Agenda</h2>
-        <p className="text-xs text-muted-foreground">
-          Visão diária, semanal e mensal das Consultas em Consultório e
-          domicílio.
-        </p>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <Calendar className="h-4 w-4 text-consultorio" aria-hidden="true" />
-            <span>Módulo de Agenda pronto para a próxima fatia</span>
-          </CardTitle>
-          <CardDescription>
-            As Consultas, conflitos de horário, rota de domicílios e Recorrência
-            serão habilitados na fatia de Agenda &amp; Consultas.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="inline-flex items-center rounded-md bg-consultorio-soft px-2.5 py-1 font-medium text-consultorio">
-              Consultório
-            </span>
-            <span className="inline-flex items-center rounded-md border border-domicilio-border bg-domicilio-soft px-2.5 py-1 font-medium text-domicilio">
-              Domicílio
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <AgendaWorkspace
+      view={view}
+      selectedDate={selectedDate}
+      todayIso={todayIso}
+      modalityFilter={modalityFilter}
+      consultations={consultations}
+      allDayDomicilios={allDayDomicilios}
+      patients={patientOptions}
+      clinicDefaults={{
+        clinicName: settings.clinicName,
+        clinicAddress: settings.clinicAddress,
+        evaluationDurationMinutes: settings.evaluationDurationMinutes,
+        followUpDurationMinutes: settings.followUpDurationMinutes,
+        scheduleStartHour: settings.scheduleStartHour,
+        scheduleEndHour: settings.scheduleEndHour,
+      }}
+      initialOpenCreate={openCreate}
+      initialPatientId={initialPatientId}
+    />
   );
 }

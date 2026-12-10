@@ -10,7 +10,9 @@ import {
   UserCog,
   Wallet,
 } from "lucide-react";
+import { ModalityBadge } from "@/components/agenda/consultation-badges";
 import { PatientCadastroTab } from "@/components/patients/patient-cadastro-tab";
+import { PatientConsultationsTab } from "@/components/patients/patient-consultations-tab";
 import {
   Card,
   CardDescription,
@@ -21,6 +23,7 @@ import { getInitials } from "@/lib/clinic-identity";
 import { formatBrazilianPhone } from "@/lib/format";
 import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
 import { cn } from "@/lib/utils";
+import { listConsultationsByPatient } from "@/services/consultations";
 import { getPatientById } from "@/services/patients";
 
 type PatientTab = "prontuario" | "consultas" | "financeiro" | "cadastro";
@@ -68,6 +71,7 @@ export default async function PatientDetailPage({
     notFound();
   }
 
+  const consultationsHistory = await listConsultationsByPatient(patient.id);
   const activeTab = parseTab(resolvedSearchParams.tab);
   const formattedPhone = patient.phone
     ? formatBrazilianPhone(patient.phone)
@@ -115,6 +119,11 @@ export default async function PatientDetailPage({
                 >
                   {patient.status === "ativo" ? "Ativo" : "Inativo"}
                 </span>
+                {consultationsHistory.habitualModality ? (
+                  <ModalityBadge
+                    modality={consultationsHistory.habitualModality}
+                  />
+                ) : null}
               </div>
 
               {formattedPhone && telHref ? (
@@ -227,21 +236,11 @@ export default async function PatientDetailPage({
       ) : null}
 
       {activeTab === "consultas" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Calendar
-                className="h-4 w-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span>Histórico de Consultas</span>
-            </CardTitle>
-            <CardDescription>
-              O histórico de Consultas agendadas, realizadas, faltas e
-              canceladas será exibido aqui na fatia de Agenda &amp; Consultas.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <PatientConsultationsTab
+          patientId={patient.id}
+          patientStatus={patient.status}
+          history={consultationsHistory}
+        />
       ) : null}
 
       {activeTab === "financeiro" ? (
