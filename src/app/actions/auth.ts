@@ -5,6 +5,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { requireSession } from "@/lib/auth/guard";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "@/lib/auth/password-policy";
 
 export async function signOutCurrentDeviceAction() {
   const hdrs = await headers();
@@ -25,8 +29,14 @@ const changePasswordSchema = z
     currentPassword: z.string().min(1, "Informe sua senha atual."),
     newPassword: z
       .string()
-      .min(8, "A nova senha deve ter pelo menos 8 caracteres.")
-      .max(128, "A nova senha deve ter no máximo 128 caracteres."),
+      .min(
+        PASSWORD_MIN_LENGTH,
+        `A nova senha deve ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`,
+      )
+      .max(
+        PASSWORD_MAX_LENGTH,
+        `A nova senha deve ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`,
+      ),
     confirmPassword: z.string().min(1, "Confirme a nova senha."),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {

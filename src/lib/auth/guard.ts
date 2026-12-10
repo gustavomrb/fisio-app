@@ -23,12 +23,11 @@ export async function resolveSessionGuard(options: {
   });
 
   if (!result) {
-    const pathnameAndSearch = options.callbackUrl ?? "";
-    const [pathname, query] = pathnameAndSearch.split("?");
-    const redirectTo = buildLoginRedirectUrl(
-      pathname || "",
-      query ? `?${query}` : "",
-    );
+    const raw = options.callbackUrl ?? "";
+    const queryIndex = raw.indexOf("?");
+    const pathname = queryIndex === -1 ? raw : raw.slice(0, queryIndex);
+    const search = queryIndex === -1 ? "" : raw.slice(queryIndex);
+    const redirectTo = buildLoginRedirectUrl(pathname, search);
     return { authorized: false, redirectTo };
   }
 

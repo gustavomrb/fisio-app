@@ -1,5 +1,8 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { getDb, schema } from "@/db";
 import { closeDb, resetTestDatabase } from "@/test/db";
+import { extractSessionCookie } from "@/test/auth";
 import { auth } from "@/lib/auth";
 import { provisionAccount } from "@/services/account";
 
@@ -18,12 +21,6 @@ async function signInViaHttp(
   });
 
   return auth.handler(req);
-}
-
-function extractSessionCookie(res: Response): string {
-  const raw = res.headers.get("set-cookie");
-  if (!raw) throw new Error("Expected set-cookie header");
-  return raw.split(";")[0];
 }
 
 describe("Fronteira Better Auth (acesso privado, sessões e rate limit)", () => {
@@ -210,5 +207,47 @@ describe("Fronteira Better Auth (acesso privado, sessões e rate limit)", () => 
 
     expect(statuses.slice(0, 5).every((s) => s === 401)).toBe(true);
     expect(statuses[5]).toBe(429);
+  });
+
+  it("renova automaticamente a sessão deslizante e reemite Set-Cookie após updateAge", async () => {
+    await provisionAccount({
+      email: "fisio@exemplo.com",
+      password: "SenhaForte123!",
+    });
+
+    const signInRes = await signInViaHttp(
+      "fisio@exemplo.com",
+      "SenhaForte123!",
+      "10.0.5.1",
+    );
+    const cookie = extractSessionCookie(signInRes);
+
+    const initial = await auth.api.getSession({
+      headers: new Headers({ cookie }),
+    });
+    expect(initial).not.toBeNull();
+
+    // Simulate a session that has been active for 5 days (past 1-day updateAge)
+    const agedExpiresAt = new Date(Date.now() + 25 * 24 * 60 * 60 * 1000);
+    const db = getDb();
+    await db
+      .update(schema.session)
+      .set({ expiresAt: agedExpiresAt })
+      .where(eq(schema.session.id, initial!.session.id));
+
+    const refreshedResponse = await auth.api.getSession({
+      headers: new Headers({ cookie }),
+      asResponse: true,
+    });
+
+    expect(refreshedResponse.ok).toBe(true);
+    expect(refreshedResponse.headers.get("set-cookie")).toBeTruthy();
+
+    const refreshedData = (await refreshedResponse.json()) as {
+      session: { expiresAt: string };
+    };
+    expect(new Date(refreshedData.session.expiresAt).getTime()).toBeGreaterThan(
+      agedExpiresAt.getTime() + 4 * 24 * 60 * 60 * 1000,
+    );
   });
 });

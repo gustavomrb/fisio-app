@@ -21,8 +21,10 @@ import { cn } from "@/lib/utils";
 interface AppShellProps {
   children: React.ReactNode;
   userEmail: string;
-  consultorioName?: string;
 }
+
+const APP_NAME = "Fisio App";
+const APP_MONOGRAM = "FA";
 
 const PRIMARY_NAV = [
   { href: "/agenda", label: "Agenda", icon: Calendar },
@@ -30,38 +32,20 @@ const PRIMARY_NAV = [
   { href: "/financeiro", label: "Financeiro", icon: Wallet },
 ] as const;
 
-function getSectionMeta(pathname: string): { label: string } {
-  if (pathname.startsWith("/pacientes")) return { label: "Pacientes" };
-  if (pathname.startsWith("/financeiro")) return { label: "Financeiro" };
-  if (pathname.startsWith("/configuracoes")) return { label: "Configurações" };
-  return { label: "Agenda" };
+function getSectionLabel(pathname: string): string {
+  if (pathname.startsWith("/pacientes")) return "Pacientes";
+  if (pathname.startsWith("/financeiro")) return "Financeiro";
+  if (pathname.startsWith("/configuracoes")) return "Configurações";
+  return "Agenda";
 }
 
-function getMonogram(name: string): string {
-  const words = name
-    .replace(/^Dr[a]?\.\s*/i, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const initials = words
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? "")
-    .join("");
-  return initials || "FA";
-}
-
-export function AppShell({
-  children,
-  userEmail,
-  consultorioName = "Fisio App",
-}: AppShellProps) {
+export function AppShell({ children, userEmail }: AppShellProps) {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useMounted();
 
   const isDark = mounted && resolvedTheme === "dark";
-  const section = getSectionMeta(pathname);
-  const monogram = getMonogram(consultorioName);
+  const sectionLabel = getSectionLabel(pathname);
 
   function toggleThemeQuick() {
     setTheme(isDark ? "light" : "dark");
@@ -77,10 +61,10 @@ export function AppShell({
         <div className="flex flex-col items-center gap-3">
           <Link
             href="/agenda"
-            title={consultorioName}
+            title={APP_NAME}
             className="flex h-8 w-8 items-center justify-center rounded-lg bg-rail-active text-rail-active-foreground text-xs font-semibold tracking-tight"
           >
-            {monogram}
+            {APP_MONOGRAM}
           </Link>
 
           <div className="h-px w-6 bg-white/10" aria-hidden="true" />
@@ -161,13 +145,13 @@ export function AppShell({
         <header className="hidden md:flex sticky top-0 z-20 h-13 items-center justify-between gap-4 border-b border-border bg-surface px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="text-sm font-semibold tracking-tight truncate">
-              {section.label}
+              {sectionLabel}
             </h1>
             <span className="text-xs text-muted-foreground" aria-hidden="true">
               /
             </span>
             <span className="text-xs text-muted-foreground truncate">
-              {consultorioName}
+              {APP_NAME}
             </span>
           </div>
 
@@ -192,10 +176,10 @@ export function AppShell({
               href="/agenda"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground text-xs font-semibold tracking-tight"
             >
-              {monogram}
+              {APP_MONOGRAM}
             </Link>
             <h1 className="text-sm font-semibold tracking-tight truncate">
-              {section.label}
+              {sectionLabel}
             </h1>
           </div>
 

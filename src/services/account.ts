@@ -2,7 +2,11 @@ import crypto from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Database } from "@/db";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "@/lib/auth/password-policy";
 
 const emailSchema = z
   .string()
@@ -12,8 +16,27 @@ const emailSchema = z
 
 const passwordSchema = z
   .string()
-  .min(8, "A senha deve ter pelo menos 8 caracteres.")
-  .max(128, "A senha deve ter no máximo 128 caracteres.");
+  .min(
+    PASSWORD_MIN_LENGTH,
+    `A senha deve ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.`,
+  )
+  .max(
+    PASSWORD_MAX_LENGTH,
+    `A senha deve ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`,
+  );
+
+type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+async function revokeUserSessions(
+  tx: DbTransaction,
+  userId: string,
+): Promise<number> {
+  const deletedSessions = await tx
+    .delete(schema.session)
+    .where(eq(schema.session.userId, userId))
+    .returning({ id: schema.session.id });
+  return deletedSessions.length;
+}
 
 export interface ProvisionAccountInput {
   email: string;
@@ -127,12 +150,7 @@ export async function resetAccountPassword(input: ResetPasswordInput) {
       });
     }
 
-    const deletedSessions = await tx
-      .delete(schema.session)
-      .where(eq(schema.session.userId, targetUser.id))
-      .returning({ id: schema.session.id });
-
-    return deletedSessions.length;
+    return revokeUserSessions(tx, targetUser.id);
   });
 
   return {
@@ -152,12 +170,7 @@ export async function changeAccountEmail(input: ChangeEmailInput) {
       .set({ email: newEmail, emailVerified: true, updatedAt: new Date() })
       .where(eq(schema.user.id, targetUser.id));
 
-    const deletedSessions = await tx
-      .delete(schema.session)
-      .where(eq(schema.session.userId, targetUser.id))
-      .returning({ id: schema.session.id });
-
-    return deletedSessions.length;
+    return revokeUserSessions(tx, targetUser.id);
   });
 
   return {

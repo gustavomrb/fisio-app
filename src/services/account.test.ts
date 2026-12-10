@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, resetTestDatabase } from "@/test/db";
+import { extractSessionCookie } from "@/test/auth";
 import { auth } from "@/lib/auth";
 import {
   changeAccountEmail,
@@ -14,9 +15,7 @@ async function signInAndGetCookie(email: string, password: string) {
     asResponse: true,
   });
   expect(res.ok).toBe(true);
-  const raw = res.headers.get("set-cookie");
-  if (!raw) throw new Error("Missing set-cookie header");
-  return raw.split(";")[0];
+  return extractSessionCookie(res);
 }
 
 describe("CLI administrativo de conta (provision, reset-password, change-email)", () => {

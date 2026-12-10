@@ -1,11 +1,14 @@
+import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, resetTestDatabase } from "@/test/db";
+import { extractSessionCookie } from "@/test/auth";
 import {
   buildLoginRedirectUrl,
   sanitizeCallbackUrl,
 } from "@/lib/auth/callback-url";
 import { resolveSessionGuard } from "@/lib/auth/guard";
 import { auth } from "@/lib/auth";
+import { proxy } from "@/proxy";
 import { provisionAccount } from "@/services/account";
 
 describe("Guarda de sessão e callbackUrl", () => {
@@ -64,10 +67,7 @@ describe("Guarda de sessão e callbackUrl", () => {
     });
 
     expect(signInResponse.ok).toBe(true);
-    const setCookie = signInResponse.headers.get("set-cookie");
-    expect(setCookie).toBeTruthy();
-
-    const cookieHeader = setCookie!.split(";")[0];
+    const cookieHeader = extractSessionCookie(signInResponse);
     const authHeaders = new Headers({ cookie: cookieHeader });
 
     const authorized = await resolveSessionGuard({
@@ -91,5 +91,28 @@ describe("Guarda de sessão e callbackUrl", () => {
       authorized: false,
       redirectTo: "/login?callbackUrl=%2Fpacientes",
     });
+  });
+
+  it("rejeita cookie forjado em endpoints /api/* privados e redireciona rotas de página no proxy", async () => {
+    const forgedApiReq = new NextRequest(
+      "http://localhost:3000/api/financeiro/export",
+      {
+        headers: { cookie: "better-auth.session_token=forged-token-123" },
+      },
+    );
+    const apiRes = await proxy(forgedApiReq);
+    expect(apiRes.status).toBe(401);
+
+    const forgedPageReq = new NextRequest(
+      "http://localhost:3000/pacientes?status=ativo",
+      {
+        headers: { cookie: "better-auth.session_token=forged-token-123" },
+      },
+    );
+    const pageRes = await proxy(forgedPageReq);
+    expect(pageRes.status).toBe(307);
+    expect(pageRes.headers.get("location")).toBe(
+      "http://localhost:3000/login?callbackUrl=%2Fpacientes%3Fstatus%3Dativo",
+    );
   });
 });
