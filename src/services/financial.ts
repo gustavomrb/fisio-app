@@ -28,6 +28,19 @@ export const priceCentsSchema = z
   .min(0, "O valor não pode ser negativo.")
   .max(100_000_000, "Valor acima do limite permitido.");
 
+export const optionalPackageIdSchema = z
+  .string()
+  .trim()
+  .nullable()
+  .optional()
+  .transform((value) => (value ? value : null));
+
+export function normalizeChargeStatus(status: string): ChargeStatus {
+  if (status === "paga") return "paga";
+  if (status === "cancelada") return "cancelada";
+  return "pendente";
+}
+
 export const createPackageSchema = z.object({
   patientId: z.string().trim().min(1, "Selecione um Paciente."),
   totalConsultations: z
@@ -150,12 +163,7 @@ export function mapChargeRow(
 ): Charge {
   const origin: ChargeOrigin =
     row.origin === "pacote" ? "pacote" : "consulta_avulsa";
-  const status: ChargeStatus =
-    row.status === "paga"
-      ? "paga"
-      : row.status === "cancelada"
-        ? "cancelada"
-        : "pendente";
+  const status = normalizeChargeStatus(row.status);
   return {
     id: row.id,
     patientId: row.patientId,
@@ -496,21 +504,12 @@ export async function switchConsultationBillingTx(
 
   // Switching into or staying in a Package
   if (params.nextPackageId) {
-    if (allocatesSlot) {
-      await assertPackageCanAllocate(tx, {
-        packageId: params.nextPackageId,
-        patientId: params.nextPatientId,
-        slotsNeeded: 1,
-        excludeConsultationIds: [params.consultation.id],
-      });
-    } else {
-      await assertPackageCanAllocate(tx, {
-        packageId: params.nextPackageId,
-        patientId: params.nextPatientId,
-        slotsNeeded: 0,
-        excludeConsultationIds: [params.consultation.id],
-      });
-    }
+    await assertPackageCanAllocate(tx, {
+      packageId: params.nextPackageId,
+      patientId: params.nextPatientId,
+      slotsNeeded: allocatesSlot ? 1 : 0,
+      excludeConsultationIds: [params.consultation.id],
+    });
 
     if (existingCharge) {
       await tx

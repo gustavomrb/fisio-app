@@ -34,8 +34,10 @@ import {
 import {
   assertPackageCanAllocate,
   createStandaloneChargeIfNeeded,
+  optionalPackageIdSchema,
   priceCentsSchema,
   recalculatePackageStatus,
+  switchConsultationBillingTx,
   syncStandaloneChargeForStatusChange,
   syncStandaloneChargeReferenceDate,
 } from "@/services/financial";
@@ -72,12 +74,7 @@ const baseWeeklyRecurrenceSchema = z.object({
   type: consultationTypeSchema,
   modality: consultationModalitySchema,
   addressOverride: optionalTrimmedText(300),
-  packageId: z
-    .string()
-    .trim()
-    .nullable()
-    .optional()
-    .transform((value) => (value ? value : null)),
+  packageId: optionalPackageIdSchema,
   priceCents: priceCentsSchema.nullable().optional(),
   startDate: isoDateSchema,
   endType: z.enum(["count", "until"]),
@@ -527,6 +524,24 @@ export interface ScopedConsultationMutationResult {
   affectedCount: number;
 }
 
+async function loadChargesByConsultationIds(
+  consultationIds: string[],
+): Promise<Map<string, typeof schema.charges.$inferSelect>> {
+  if (consultationIds.length === 0) return new Map();
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(schema.charges)
+    .where(inArray(schema.charges.consultationId, consultationIds));
+  return new Map(
+    rows
+      .filter((ch): ch is typeof ch & { consultationId: string } =>
+        Boolean(ch.consultationId),
+      )
+      .map((ch) => [ch.consultationId, ch]),
+  );
+}
+
 async function findFollowingScheduledRows(anchor: {
   recurrenceId: string;
   scheduledDate: string;
@@ -654,13 +669,21 @@ export async function cancelConsultationSeries(
   });
 
   const updatedMap = new Map(updatedRows.map((r) => [r.id, r]));
+  const chargeMap = await loadChargesByConsultationIds(targetIds);
   const affectedConsultations: Consultation[] = [];
 
   for (const rowId of targetIds) {
     const row = updatedMap.get(rowId);
     if (!row) continue;
     affectedConsultations.push(
-      mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
+      mapConsultationRow(
+        {
+          consultation: row,
+          patient,
+          charge: chargeMap.get(row.id) ?? null,
+        },
+        settings.clinicAddress,
+      ),
     );
   }
 
@@ -757,13 +780,52 @@ export async function updateConsultationSeries(
   }
 
   const now = new Date();
+  const targetById = new Map(targetRows.map((r) => [r.id, r]));
+  const hasExplicitPackage = input.packageId !== undefined;
+
   const updatedRows = await db.transaction(async (tx) => {
     const results: (typeof schema.consultations.$inferSelect)[] = [];
+    const affectedPackageIds = new Set<string>();
+
     for (const item of planned) {
+      const current = targetById.get(item.id);
+      if (!current) continue;
+
+      const nextPackageId = hasExplicitPackage
+        ? (parsed.packageId ?? null)
+        : current.packageId;
+      const nextPriceCents = nextPackageId
+        ? null
+        : parsed.priceCents !== undefined && parsed.priceCents !== null
+          ? parsed.priceCents
+          : current.packageId
+            ? getDefaultPriceCents(settings, parsed.type, parsed.modality)
+            : (current.priceCents ??
+              getDefaultPriceCents(settings, parsed.type, parsed.modality));
+
+      const billing = await switchConsultationBillingTx(tx, {
+        consultation: {
+          id: current.id,
+          patientId: current.patientId,
+          status: current.status,
+          noShowWaived: current.noShowWaived,
+          packageId: current.packageId,
+          priceCents: current.priceCents,
+        },
+        nextPatientId: patient.id,
+        nextPackageId,
+        nextPriceCents,
+        nextType: parsed.type,
+        nextModality: parsed.modality,
+        nextScheduledDate: item.scheduledDate,
+      });
+
       const [updated] = await tx
         .update(schema.consultations)
         .set({
           patientId: patient.id,
+          packageId: billing.packageId,
+          priceCents: billing.priceCents,
           type: parsed.type,
           modality: parsed.modality,
           scheduledDate: item.scheduledDate,
@@ -775,15 +837,31 @@ export async function updateConsultationSeries(
         .where(eq(schema.consultations.id, item.id))
         .returning();
       if (updated) {
-        await syncStandaloneChargeReferenceDate(tx, item.id, item.scheduledDate);
+        if (current.packageId) affectedPackageIds.add(current.packageId);
+        if (billing.packageId) affectedPackageIds.add(billing.packageId);
         results.push(updated);
       }
     }
+
+    for (const pkgId of affectedPackageIds) {
+      await recalculatePackageStatus(tx, pkgId);
+    }
+
     return results;
   });
 
+  const chargeMap = await loadChargesByConsultationIds(
+    updatedRows.map((r) => r.id),
+  );
   const affectedConsultations = updatedRows.map((row) =>
-    mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
+    mapConsultationRow(
+      {
+        consultation: row,
+        patient,
+        charge: chargeMap.get(row.id) ?? null,
+      },
+      settings.clinicAddress,
+    ),
   );
   const updatedAnchor =
     affectedConsultations.find((c) => c.id === anchor.id) ?? anchor;
@@ -877,8 +955,18 @@ export async function rescheduleConsultationSeries(
     return results;
   });
 
+  const chargeMap = await loadChargesByConsultationIds(
+    updatedRows.map((r) => r.id),
+  );
   const affectedConsultations = updatedRows.map((row) =>
-    mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
+    mapConsultationRow(
+      {
+        consultation: row,
+        patient,
+        charge: chargeMap.get(row.id) ?? null,
+      },
+      settings.clinicAddress,
+    ),
   );
   const updatedAnchor =
     affectedConsultations.find((c) => c.id === anchor.id) ?? anchor;

@@ -17,6 +17,7 @@ import {
   cancelConsultationSeries,
   createWeeklyRecurrence,
   rescheduleConsultationSeries,
+  updateConsultationSeries,
 } from "@/services/recurrences";
 import { closeDb, resetTestDatabase } from "@/test/db";
 
@@ -307,11 +308,15 @@ describe("Serviço Financeiro (Pacotes, Cobranças e Regras nas Consultas)", () 
       weekdayRules: [{ weekday: 2, startTime: "16:00", durationMinutes: 50 }],
       priceCents: 12000,
     });
-    await rescheduleConsultationSeries(avulsaRec.consultations[0].id, {
-      scheduledDate: "2026-06-11",
-      startTime: "16:00",
-      scope: "this_and_following",
-    });
+    const rescheduledSeries = await rescheduleConsultationSeries(
+      avulsaRec.consultations[0].id,
+      {
+        scheduledDate: "2026-06-11",
+        startTime: "16:00",
+        scope: "this_and_following",
+      },
+    );
+    expect(rescheduledSeries.consultation.chargeStatus).toBe("pendente");
 
     overview = await getPatientFinancialOverview(patient.id);
     const recCharges = overview.charges
@@ -321,6 +326,26 @@ describe("Serviço Financeiro (Pacotes, Cobranças e Regras nas Consultas)", () 
       .map((c) => c.referenceDate)
       .sort();
     expect(recCharges).toEqual(["2026-06-11", "2026-06-18"]);
+
+    // Edição em série ("esta e as próximas") migrando avulsas para o Pacote (que tem 2 vagas livres)
+    await updateConsultationSeries(avulsaRec.consultations[0].id, {
+      patientId: patient.id,
+      type: "acompanhamento",
+      modality: "consultorio",
+      scheduledDate: "2026-06-11",
+      startTime: "16:00",
+      durationMinutes: 50,
+      packageId: pkg.id,
+      scope: "this_and_following",
+    });
+
+    overview = await getPatientFinancialOverview(patient.id);
+    expect(overview.packages[0]?.reservedCount).toBe(3);
+    expect(
+      overview.charges.filter((c) =>
+        avulsaRec.consultations.some((rc) => rc.id === c.consultationId),
+      ),
+    ).toHaveLength(0);
   });
 
   it("permite cancelamento manual de Pacote ativo (ajustando ou cancelando Cobrança) e quitação/reversão de Cobrança", async () => {

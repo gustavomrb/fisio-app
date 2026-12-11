@@ -28,6 +28,8 @@ import {
   assertPackageCanAllocate,
   createStandaloneChargeIfNeeded,
   isConsultationAllocatingSlot,
+  normalizeChargeStatus,
+  optionalPackageIdSchema,
   priceCentsSchema,
   recalculatePackageStatus,
   switchConsultationBillingTx,
@@ -82,13 +84,6 @@ const optionalTrimmedText = (maxLength: number) =>
     .nullable()
     .optional()
     .transform((value) => (value ? value : null));
-
-const optionalPackageIdSchema = z
-  .string()
-  .trim()
-  .nullable()
-  .optional()
-  .transform((value) => (value ? value : null));
 
 export const createConsultationSchema = z.object({
   patientId: z.string().trim().min(1, "Selecione um Paciente."),
@@ -358,11 +353,7 @@ export function mapConsultationRow(
       : (addressOverride ?? row.patient.address ?? null);
 
   const chargeStatus: ChargeStatus | null = row.charge
-    ? row.charge.status === "paga"
-      ? "paga"
-      : row.charge.status === "cancelada"
-        ? "cancelada"
-        : "pendente"
+    ? normalizeChargeStatus(row.charge.status)
     : null;
 
   return {

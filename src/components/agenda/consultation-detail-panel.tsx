@@ -429,7 +429,14 @@ export function ConsultationDetailPanel({
                 size="sm"
                 variant="outline"
                 disabled={pendingStatus !== null}
-                onClick={() => void applyStatus(activeNoteStatus, statusNote)}
+                onClick={() =>
+                  void applyStatus(activeNoteStatus, statusNote, {
+                    noShowWaived:
+                      activeNoteStatus === "falta"
+                        ? consultation.noShowWaived
+                        : undefined,
+                  })
+                }
                 className="h-8 shrink-0 text-xs"
               >
                 Salvar nota
