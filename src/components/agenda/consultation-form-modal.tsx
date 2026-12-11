@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { DatePickerInput } from "@/components/ui/date-picker-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TimePickerInput } from "@/components/ui/time-picker-input";
 import type {
   ConsultationModality,
   ConsultationType,
@@ -424,13 +425,13 @@ function ConsultationFormModalInner({
 
             <div className="space-y-1.5">
               <Label htmlFor="consulta-horario">Horário</Label>
-              <Input
+              <TimePickerInput
                 id="consulta-horario"
-                type="time"
                 required
+                popoverDirection="up"
                 value={startTime}
-                onChange={(e) => {
-                  setStartTime(e.target.value);
+                onChange={(nextTime) => {
+                  setStartTime(nextTime);
                   setConflicts([]);
                 }}
               />

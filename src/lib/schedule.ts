@@ -210,6 +210,22 @@ export function parsePtBrDateToIso(ptBrDate: string): string | null {
   return isValidIsoDate(iso) ? iso : null;
 }
 
+export function maskTime24hInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}:${digits.slice(2, 4)}`;
+}
+
+export function parseTime24hInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
 export function formatDayPartsPtBr(isoDate: string): {
   weekdayShort: string;
   weekdayLong: string;
