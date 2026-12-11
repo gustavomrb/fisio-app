@@ -10,6 +10,7 @@ import {
   isValidIsoDate,
 } from "@/lib/schedule";
 import { listConsultationsByDateRange } from "@/services/consultations";
+import { listClinicalSummariesByPatientIds } from "@/services/medical-records";
 import { listPatients } from "@/services/patients";
 import { getClinicSettings } from "@/services/settings";
 
@@ -83,6 +84,10 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       ? rangeConsultations.filter((c) => c.modality === modalityFilter)
       : rangeConsultations;
 
+  const clinicalSummaries = await listClinicalSummariesByPatientIds(
+    rangeConsultations.map((c) => c.patientId),
+  );
+
   const patientOptions = [
     ...activePatients.patients,
     ...inactivePatients.patients,
@@ -101,6 +106,7 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       modalityFilter={modalityFilter}
       consultations={consultations}
       allDayConsultations={allDayConsultations}
+      clinicalSummaries={clinicalSummaries}
       patients={patientOptions}
       clinicDefaults={{
         clinicName: settings.clinicName,

@@ -13,6 +13,7 @@ import {
 } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type { Consultation } from "@/services/consultations";
+import type { PatientClinicalSummary } from "@/services/medical-records";
 import { AgendaDayView } from "./agenda-day-view";
 import { AgendaMonthView } from "./agenda-month-view";
 import { AgendaWeekView } from "./agenda-week-view";
@@ -34,6 +35,7 @@ interface AgendaWorkspaceProps {
   modalityFilter: AgendaModalityFilter;
   consultations: Consultation[];
   allDayConsultations: Consultation[];
+  clinicalSummaries: Record<string, PatientClinicalSummary>;
   patients: AgendaPatientOption[];
   clinicDefaults: AgendaClinicDefaults;
   initialOpenCreate?: boolean;
@@ -79,6 +81,7 @@ export function AgendaWorkspace({
   modalityFilter,
   consultations,
   allDayConsultations,
+  clinicalSummaries,
   patients,
   clinicDefaults,
   initialOpenCreate = false,
@@ -311,6 +314,7 @@ export function AgendaWorkspace({
           modalityFilter={modalityFilter}
           consultations={consultations}
           allDayConsultations={allDayConsultations}
+          clinicalSummaries={clinicalSummaries}
           scheduleStartHour={clinicDefaults.scheduleStartHour}
           scheduleEndHour={clinicDefaults.scheduleEndHour}
           selectedId={selectedId}
@@ -376,6 +380,7 @@ export function AgendaWorkspace({
             <ConsultationDetailPanel
               key={`${sheetConsultation.id}-${sheetConsultation.status}-${sheetConsultation.statusNote ?? ""}`}
               consultation={sheetConsultation}
+              clinicalSummary={clinicalSummaries[sheetConsultation.patientId]}
               onUpdated={handleConsultationMutated}
               onReschedule={openReschedule}
               onEdit={openEdit}

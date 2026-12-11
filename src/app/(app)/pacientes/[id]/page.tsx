@@ -13,6 +13,7 @@ import {
 import { ModalityBadge } from "@/components/agenda/consultation-badges";
 import { PatientCadastroTab } from "@/components/patients/patient-cadastro-tab";
 import { PatientConsultationsTab } from "@/components/patients/patient-consultations-tab";
+import { PatientProntuarioTab } from "@/components/patients/patient-prontuario-tab";
 import {
   Card,
   CardDescription,
@@ -22,9 +23,12 @@ import {
 import { getInitials } from "@/lib/clinic-identity";
 import { formatBrazilianPhone } from "@/lib/format";
 import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
+import { getTodayIsoDate } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { listConsultationsByPatient } from "@/services/consultations";
+import { getPatientMedicalRecord } from "@/services/medical-records";
 import { getPatientById } from "@/services/patients";
+import { getClinicSettings } from "@/services/settings";
 
 type PatientTab = "prontuario" | "consultas" | "financeiro" | "cadastro";
 
@@ -71,7 +75,13 @@ export default async function PatientDetailPage({
     notFound();
   }
 
-  const consultationsHistory = await listConsultationsByPatient(patient.id);
+  const [consultationsHistory, medicalRecord, clinicSettings] =
+    await Promise.all([
+      listConsultationsByPatient(patient.id),
+      getPatientMedicalRecord(patient.id),
+      getClinicSettings(),
+    ]);
+  const todayIso = getTodayIsoDate();
   const activeTab = parseTab(resolvedSearchParams.tab);
   const formattedPhone = patient.phone
     ? formatBrazilianPhone(patient.phone)
@@ -81,14 +91,14 @@ export default async function PatientDetailPage({
     : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5 print:max-w-none print:space-y-0">
       <Link
         href={
           patient.status === "inativo"
             ? "/pacientes?status=inativo"
             : "/pacientes"
         }
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground print:hidden"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         <span>Voltar para Pacientes</span>
@@ -97,7 +107,7 @@ export default async function PatientDetailPage({
       {/* Cabeçalho compacto em coluna única */}
       <section
         aria-label="Resumo do Paciente"
-        className="rounded-lg border border-border bg-surface p-4 sm:p-5 space-y-3"
+        className="rounded-lg border border-border bg-surface p-4 sm:p-5 space-y-3 print:hidden"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -180,10 +190,12 @@ export default async function PatientDetailPage({
       {/* Abas segmentadas */}
       <nav
         aria-label="Seções da ficha do Paciente"
-        className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-surface-muted p-1"
+        className="flex gap-1 overflow-x-auto rounded-lg border border-border bg-surface-muted p-1 print:hidden"
       >
         {PATIENT_TABS.map(({ id: tabId, label, icon: Icon }) => {
           const isActive = activeTab === tabId;
+          const badgeCount =
+            tabId === "prontuario" ? medicalRecord.pendingCount : 0;
           return (
             <Link
               key={tabId}
@@ -198,6 +210,14 @@ export default async function PatientDetailPage({
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{label}</span>
+              {badgeCount > 0 ? (
+                <span
+                  aria-label={`${badgeCount} pendências clínicas`}
+                  className="inline-flex min-w-4.5 items-center justify-center rounded-full bg-warn-soft px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-warn"
+                >
+                  {badgeCount}
+                </span>
+              ) : null}
             </Link>
           );
         })}
@@ -209,30 +229,23 @@ export default async function PatientDetailPage({
       ) : null}
 
       {activeTab === "prontuario" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <FileText
-                className="h-4 w-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span>Prontuário clínico</span>
-            </CardTitle>
-            <CardDescription>
-              A linha do tempo de Avaliações, Evoluções, compositor inline e
-              impressão do Prontuário será habilitada na fatia de Prontuário
-              Clínico. Para editar os dados cadastrais deste Paciente, acesse a
-              aba{" "}
-              <Link
-                href={`/pacientes/${patient.id}?tab=cadastro`}
-                className="font-medium text-foreground underline underline-offset-4"
-              >
-                Cadastro
-              </Link>
-              .
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <PatientProntuarioTab
+          record={medicalRecord}
+          todayIso={todayIso}
+          clinic={{
+            clinicName: clinicSettings.clinicName,
+            clinicAddress: clinicSettings.clinicAddress,
+            professionalName: clinicSettings.professionalName,
+            crefito: clinicSettings.crefito,
+            logoDataUrl: clinicSettings.logoDataUrl,
+          }}
+          patient={{
+            name: patient.name,
+            status: patient.status,
+            phone: patient.phone,
+            address: patient.address,
+          }}
+        />
       ) : null}
 
       {activeTab === "consultas" ? (

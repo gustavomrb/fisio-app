@@ -5,9 +5,14 @@ import Link from "next/link";
 import {
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
   Clock,
   ExternalLink,
+  FileText,
   MapPin,
+  NotebookPen,
   Pencil,
   Phone,
   X,
@@ -25,6 +30,7 @@ import type {
   Consultation,
   ConsultationStatus,
 } from "@/services/consultations";
+import type { PatientClinicalSummary } from "@/services/medical-records";
 import type { RecurrenceScope } from "@/services/recurrences";
 import {
   CONSULTATION_STATUS_LABELS,
@@ -37,6 +43,7 @@ import {
 
 interface ConsultationDetailPanelProps {
   consultation: Consultation;
+  clinicalSummary?: PatientClinicalSummary;
   onUpdated: (updated: Consultation) => void;
   onReschedule: (consultation: Consultation) => void;
   onEdit: (consultation: Consultation) => void;
@@ -52,6 +59,7 @@ const ALL_STATUSES: ConsultationStatus[] = [
 
 export function ConsultationDetailPanel({
   consultation,
+  clinicalSummary,
   onUpdated,
   onReschedule,
   onEdit,
@@ -66,6 +74,7 @@ export function ConsultationDetailPanel({
     consultation.statusNote ?? "",
   );
   const [confirmCancelScope, setConfirmCancelScope] = React.useState(false);
+  const [assessmentExpanded, setAssessmentExpanded] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   const dayParts = formatDayPartsPtBr(consultation.scheduledDate);
@@ -381,6 +390,111 @@ export function ConsultationDetailPanel({
         ) : null}
       </div>
 
+      {/* Resumo clínico imediato */}
+      <section
+        aria-label="Resumo clínico do Paciente"
+        className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2.5 text-xs"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-semibold text-foreground">
+            <FileText
+              className="h-3.5 w-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span>Resumo clínico</span>
+          </div>
+          {clinicalSummary && clinicalSummary.pendingCount > 0 ? (
+            <span className="inline-flex items-center rounded-full bg-warn-soft px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-warn">
+              {clinicalSummary.pendingCount}{" "}
+              {clinicalSummary.pendingCount === 1 ? "pendência" : "pendências"}
+            </span>
+          ) : null}
+        </div>
+
+        {clinicalSummary?.latestAssessment ? (
+          <div className="rounded-md border border-border bg-surface p-2.5 space-y-1.5">
+            <button
+              type="button"
+              onClick={() => setAssessmentExpanded((prev) => !prev)}
+              aria-expanded={assessmentExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <ClipboardCheck
+                  className="h-3.5 w-3.5 text-consultorio"
+                  aria-hidden="true"
+                />
+                <span>Última Avaliação</span>
+                <span className="font-mono-tabular text-[11px] font-normal text-muted-foreground">
+                  {formatIsoDatePtBr(
+                    clinicalSummary.latestAssessment.assessmentDate,
+                  )}
+                </span>
+              </span>
+              {assessmentExpanded ? (
+                <ChevronUp
+                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ChevronDown
+                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+            <p
+              className={cn(
+                "whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground",
+                !assessmentExpanded && "line-clamp-2",
+              )}
+            >
+              {clinicalSummary.latestAssessment.content}
+            </p>
+          </div>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">
+            Nenhuma Avaliação registrada ainda.
+          </p>
+        )}
+
+        {clinicalSummary && clinicalSummary.recentEvolutions.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+              <NotebookPen className="h-3 w-3" aria-hidden="true" />
+              <span>
+                Últimas Evoluções ({clinicalSummary.recentEvolutions.length})
+              </span>
+            </p>
+            <div className="space-y-1.5">
+              {clinicalSummary.recentEvolutions.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="rounded-md border border-border bg-surface px-2.5 py-2 space-y-0.5"
+                >
+                  <p className="font-mono-tabular text-[10px] font-medium text-muted-foreground">
+                    {formatIsoDatePtBr(ev.consultation.scheduledDate)} •{" "}
+                    {ev.consultation.startTime}
+                  </p>
+                  <p className="line-clamp-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed text-foreground">
+                    {ev.content}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <Link
+          href={`/pacientes/${consultation.patientId}?tab=prontuario`}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+        >
+          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Abrir Prontuário completo</span>
+          <ExternalLink className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+        </Link>
+      </section>
+
       {/* Ações secundárias */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         <Button
@@ -403,13 +517,6 @@ export function ConsultationDetailPanel({
           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Editar</span>
         </Button>
-        <Link
-          href={`/pacientes/${consultation.patientId}?tab=consultas`}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-surface-muted/50 px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
-        >
-          <span>Abrir ficha do Paciente</span>
-          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
       </div>
     </div>
   );

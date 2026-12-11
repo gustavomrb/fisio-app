@@ -24,6 +24,7 @@ import type {
   Consultation,
   ConsultationStatus,
 } from "@/services/consultations";
+import type { PatientClinicalSummary } from "@/services/medical-records";
 import {
   CONSULTATION_TYPE_LABELS,
   ModalityBadge,
@@ -40,6 +41,7 @@ interface AgendaDayViewProps {
   modalityFilter: "todas" | "consultorio" | "domicilio";
   consultations: Consultation[];
   allDayConsultations: Consultation[];
+  clinicalSummaries: Record<string, PatientClinicalSummary>;
   scheduleStartHour: number;
   scheduleEndHour: number;
   selectedId: string | null;
@@ -58,6 +60,7 @@ export function AgendaDayView({
   modalityFilter,
   consultations,
   allDayConsultations,
+  clinicalSummaries,
   scheduleStartHour,
   scheduleEndHour,
   selectedId,
@@ -545,6 +548,9 @@ export function AgendaDayView({
             <ConsultationDetailPanel
               key={`${selectedConsultation.id}-${selectedConsultation.status}-${selectedConsultation.statusNote ?? ""}`}
               consultation={selectedConsultation}
+              clinicalSummary={
+                clinicalSummaries[selectedConsultation.patientId]
+              }
               onUpdated={onConsultationUpdated}
               onReschedule={onOpenReschedule}
               onEdit={onOpenEdit}

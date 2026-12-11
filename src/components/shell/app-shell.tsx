@@ -134,7 +134,7 @@ export function AppShell({
       {/* Desktop Compact Icon Rail (64px) */}
       <aside
         aria-label="Navegação principal"
-        className="hidden md:flex md:w-16 md:shrink-0 md:flex-col md:items-center md:justify-between border-r border-border bg-rail py-3.5 sticky top-0 h-dvh"
+        className="hidden md:flex md:w-16 md:shrink-0 md:flex-col md:items-center md:justify-between border-r border-border bg-rail py-3.5 sticky top-0 h-dvh print:hidden"
       >
         <div className="flex flex-col items-center gap-3">
           <Link
@@ -229,7 +229,7 @@ export function AppShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Desktop Minimal Utility Topbar */}
-        <header className="hidden md:flex sticky top-0 z-20 h-13 items-center justify-between gap-4 border-b border-border bg-surface px-6">
+        <header className="hidden md:flex sticky top-0 z-20 h-13 items-center justify-between gap-4 border-b border-border bg-surface px-6 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="text-sm font-semibold tracking-tight truncate">
               {sectionLabel}
@@ -264,7 +264,7 @@ export function AppShell({
         </header>
 
         {/* Mobile Header (no FAB) */}
-        <header className="flex md:hidden sticky top-0 z-20 h-14 items-center justify-between gap-2 border-b border-border bg-surface px-4">
+        <header className="flex md:hidden sticky top-0 z-20 h-14 items-center justify-between gap-2 border-b border-border bg-surface px-4 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/agenda"
@@ -328,14 +328,14 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-5 pb-24 md:px-6 md:py-6 md:pb-8">
-          <div className="mx-auto w-full max-w-5xl">{children}</div>
+        <main className="flex-1 px-4 py-5 pb-24 md:px-6 md:py-6 md:pb-8 print:p-0">
+          <div className="mx-auto w-full max-w-5xl print:max-w-none">{children}</div>
         </main>
 
         {/* Mobile Fixed Bottom Navigation (3 core tabs, no FAB) */}
         <nav
           aria-label="Navegação inferior"
-          className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-3 border-t border-border bg-surface md:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-3 border-t border-border bg-surface md:hidden print:hidden"
         >
           {PRIMARY_NAV.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);
