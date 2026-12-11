@@ -10,6 +10,7 @@ import {
   isValidIsoDate,
 } from "@/lib/schedule";
 import { listConsultationsByDateRange } from "@/services/consultations";
+import { listActivePackagesByPatientIds } from "@/services/financial";
 import { listClinicalSummariesByPatientIds } from "@/services/medical-records";
 import { listPatients } from "@/services/patients";
 import { getClinicSettings } from "@/services/settings";
@@ -84,10 +85,6 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       ? rangeConsultations.filter((c) => c.modality === modalityFilter)
       : rangeConsultations;
 
-  const clinicalSummaries = await listClinicalSummariesByPatientIds(
-    rangeConsultations.map((c) => c.patientId),
-  );
-
   const patientOptions = [
     ...activePatients.patients,
     ...inactivePatients.patients,
@@ -98,6 +95,13 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
     status: p.status,
   }));
 
+  const [clinicalSummaries, activePackagesByPatient] = await Promise.all([
+    listClinicalSummariesByPatientIds(
+      rangeConsultations.map((c) => c.patientId),
+    ),
+    listActivePackagesByPatientIds(patientOptions.map((p) => p.id)),
+  ]);
+
   return (
     <AgendaWorkspace
       view={view}
@@ -107,12 +111,17 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       consultations={consultations}
       allDayConsultations={allDayConsultations}
       clinicalSummaries={clinicalSummaries}
+      activePackagesByPatient={activePackagesByPatient}
       patients={patientOptions}
       clinicDefaults={{
         clinicName: settings.clinicName,
         clinicAddress: settings.clinicAddress,
         evaluationDurationMinutes: settings.evaluationDurationMinutes,
         followUpDurationMinutes: settings.followUpDurationMinutes,
+        evaluationClinicPriceCents: settings.evaluationClinicPriceCents,
+        evaluationHomePriceCents: settings.evaluationHomePriceCents,
+        followUpClinicPriceCents: settings.followUpClinicPriceCents,
+        followUpHomePriceCents: settings.followUpHomePriceCents,
         scheduleStartHour: settings.scheduleStartHour,
         scheduleEndHour: settings.scheduleEndHour,
       }}

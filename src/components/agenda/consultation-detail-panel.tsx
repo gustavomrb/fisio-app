@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   CalendarClock,
   Check,
   ChevronDown,
@@ -13,8 +14,10 @@ import {
   FileText,
   MapPin,
   NotebookPen,
+  Package,
   Pencil,
   Phone,
+  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -23,7 +26,7 @@ import {
 } from "@/app/actions/consultations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatBrazilianPhone } from "@/lib/format";
+import { formatBrazilianPhone, formatCentsToBrl } from "@/lib/format";
 import { formatDayPartsPtBr, formatIsoDatePtBr } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
@@ -78,6 +81,9 @@ export function ConsultationDetailPanel({
   const [expandedEvolutions, setExpandedEvolutions] = React.useState<
     Record<string, boolean>
   >({});
+  const [financialWarning, setFinancialWarning] = React.useState<string | null>(
+    consultation.financialWarning ?? null,
+  );
   const [error, setError] = React.useState<string | null>(null);
 
   const dayParts = formatDayPartsPtBr(consultation.scheduledDate);
@@ -91,7 +97,7 @@ export function ConsultationDetailPanel({
   async function applyStatus(
     nextStatus: ConsultationStatus,
     note?: string | null,
-    options?: { askScope?: boolean },
+    options?: { askScope?: boolean; noShowWaived?: boolean },
   ) {
     if (
       nextStatus === "cancelada" &&
@@ -105,6 +111,7 @@ export function ConsultationDetailPanel({
 
     setPendingStatus(nextStatus);
     setError(null);
+    setFinancialWarning(null);
     try {
       const result = await updateConsultationStatusAction(consultation.id, {
         status: nextStatus,
@@ -112,8 +119,13 @@ export function ConsultationDetailPanel({
           nextStatus === "cancelada" || nextStatus === "falta"
             ? (note ?? null)
             : null,
+        noShowWaived:
+          nextStatus === "falta"
+            ? (options?.noShowWaived ?? false)
+            : undefined,
       });
       if (result.status === "success") {
+        setFinancialWarning(result.consultation.financialWarning ?? null);
         onUpdated(result.consultation);
         if (nextStatus === "cancelada" || nextStatus === "falta") {
           setNoteTarget(nextStatus);
@@ -132,12 +144,14 @@ export function ConsultationDetailPanel({
   async function applyScopedCancel(scope: RecurrenceScope) {
     setPendingStatus("cancelada");
     setError(null);
+    setFinancialWarning(null);
     try {
       const result = await cancelConsultationSeriesAction(consultation.id, {
         scope,
         statusNote: statusNote.trim() ? statusNote.trim() : null,
       });
       if (result.status === "success") {
+        setFinancialWarning(result.consultation.financialWarning ?? null);
         setConfirmCancelScope(false);
         setNoteTarget("cancelada");
         onUpdated(result.consultation);
@@ -215,11 +229,49 @@ export function ConsultationDetailPanel({
             {consultation.durationMinutes} min)
           </p>
         </div>
-        <div className="col-span-2 pt-1 border-t border-border/70">
-          <p className="text-[11px] text-muted-foreground">Tipo</p>
-          <p className="font-medium">
-            {CONSULTATION_TYPE_LABELS[consultation.type]}
-          </p>
+        <div className="col-span-2 pt-1 border-t border-border/70 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] text-muted-foreground">Tipo</p>
+            <p className="font-medium">
+              {CONSULTATION_TYPE_LABELS[consultation.type]}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-[11px] text-muted-foreground">Financeiro</p>
+            {consultation.packageId ? (
+              <p className="inline-flex items-center gap-1 font-medium text-consultorio">
+                <Package className="h-3 w-3" aria-hidden="true" />
+                <span>Pacote</span>
+              </p>
+            ) : consultation.chargeStatus ? (
+              <p className="inline-flex items-center gap-1 font-mono-tabular font-medium">
+                <Wallet className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                <span>
+                  {formatCentsToBrl(consultation.chargeAmountCents ?? 0)}
+                </span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px]",
+                    consultation.chargeStatus === "paga"
+                      ? "bg-ok-soft text-ok"
+                      : consultation.chargeStatus === "pendente"
+                        ? "bg-warn-soft text-warn"
+                        : "bg-surface-muted text-muted-foreground",
+                  )}
+                >
+                  {consultation.chargeStatus === "paga"
+                    ? "Paga"
+                    : consultation.chargeStatus === "pendente"
+                      ? "Pendente"
+                      : "Cancelada"}
+                </span>
+              </p>
+            ) : (
+              <p className="font-medium text-muted-foreground">
+                Cortesia (R$ 0,00)
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
@@ -383,6 +435,54 @@ export function ConsultationDetailPanel({
                 Salvar nota
               </Button>
             </div>
+          </div>
+        ) : null}
+
+        {consultation.status === "falta" ? (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-muted/50 px-2.5 py-2 text-xs">
+            <div className="min-w-0">
+              <p className="font-medium text-foreground">
+                {consultation.noShowWaived
+                  ? "Falta abonada / isentada"
+                  : consultation.packageId
+                    ? "Falta consome crédito do Pacote (padrão)"
+                    : "Falta cobrada (padrão)"}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {consultation.noShowWaived
+                  ? consultation.packageId
+                    ? "Vaga do Pacote liberada."
+                    : "Cobrança pendente cancelada."
+                  : "Você pode abonar esta falta se houver exceção."}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pendingStatus !== null}
+              onClick={() =>
+                void applyStatus("falta", statusNote, {
+                  noShowWaived: !consultation.noShowWaived,
+                })
+              }
+              className="h-7 shrink-0 text-[11px]"
+            >
+              {consultation.noShowWaived ? "Voltar a cobrar" : "Abonar falta"}
+            </Button>
+          </div>
+        ) : null}
+
+        {financialWarning ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-domicilio-border bg-warn-soft/70 p-2.5 text-xs text-warn"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <p className="leading-relaxed">{financialWarning}</p>
           </div>
         ) : null}
 

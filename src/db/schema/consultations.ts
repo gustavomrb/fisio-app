@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -6,6 +7,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import { packages } from "./packages";
 import { patients } from "./patients";
 
 export interface RecurrenceWeekdayRuleRecord {
@@ -53,6 +55,11 @@ export const consultations = pgTable(
     recurrenceId: text("recurrence_id").references(() => recurrences.id, {
       onDelete: "set null",
     }),
+    packageId: text("package_id").references(() => packages.id, {
+      onDelete: "restrict",
+    }),
+    priceCents: integer("price_cents"),
+    noShowWaived: boolean("no_show_waived").notNull().default(false),
     type: text("type").notNull(),
     modality: text("modality").notNull(),
     status: text("status").notNull().default("agendada"),
@@ -82,5 +89,6 @@ export const consultations = pgTable(
       table.startTime,
     ),
     index("consultations_status_idx").on(table.status),
+    index("consultations_package_id_idx").on(table.packageId, table.status),
   ],
 );

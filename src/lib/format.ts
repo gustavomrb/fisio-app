@@ -5,6 +5,10 @@ export function formatCentsToBrlInput(cents: number): string {
   return `${reais.toLocaleString("pt-BR")},${String(remainder).padStart(2, "0")}`;
 }
 
+export function formatCentsToBrl(cents: number): string {
+  return `R$ ${formatCentsToBrlInput(cents)}`;
+}
+
 export function parseBrlInputToCents(raw: string): number | null {
   const cleaned = raw
     .trim()

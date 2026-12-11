@@ -18,7 +18,7 @@ export async function resetTestDatabase(): Promise<void> {
   await ensureTestDbMigrated();
   const db = getDb();
   await db.execute(
-    sql`TRUNCATE TABLE "clinical_evolutions", "clinical_assessments", "consultations", "recurrences", "patients", "clinic_settings", "session", "account", "verification", "rate_limit", "user" RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE TABLE "charges", "clinical_evolutions", "clinical_assessments", "consultations", "packages", "recurrences", "patients", "clinic_settings", "session", "account", "verification", "rate_limit", "user" RESTART IDENTITY CASCADE`,
   );
 }
 

@@ -546,7 +546,7 @@ export function AgendaDayView({
         >
           {selectedConsultation ? (
             <ConsultationDetailPanel
-              key={`${selectedConsultation.id}-${selectedConsultation.status}-${selectedConsultation.statusNote ?? ""}`}
+              key={selectedConsultation.id}
               consultation={selectedConsultation}
               clinicalSummary={
                 clinicalSummaries[selectedConsultation.patientId]

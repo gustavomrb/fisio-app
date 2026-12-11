@@ -116,6 +116,7 @@ function handleConsultationError(
 function revalidateConsultationPaths(patientId: string) {
   revalidatePath("/agenda");
   revalidatePath(`/pacientes/${patientId}`);
+  revalidatePath("/financeiro");
 }
 
 export async function createConsultationAction(

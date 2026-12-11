@@ -13,6 +13,7 @@ import {
 } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type { Consultation } from "@/services/consultations";
+import type { ActivePackageOption } from "@/services/financial";
 import type { PatientClinicalSummary } from "@/services/medical-records";
 import { AgendaDayView } from "./agenda-day-view";
 import { AgendaMonthView } from "./agenda-month-view";
@@ -36,6 +37,7 @@ interface AgendaWorkspaceProps {
   consultations: Consultation[];
   allDayConsultations: Consultation[];
   clinicalSummaries: Record<string, PatientClinicalSummary>;
+  activePackagesByPatient: Record<string, ActivePackageOption[]>;
   patients: AgendaPatientOption[];
   clinicDefaults: AgendaClinicDefaults;
   initialOpenCreate?: boolean;
@@ -82,6 +84,7 @@ export function AgendaWorkspace({
   consultations,
   allDayConsultations,
   clinicalSummaries,
+  activePackagesByPatient,
   patients,
   clinicDefaults,
   initialOpenCreate = false,
@@ -378,7 +381,7 @@ export function AgendaWorkspace({
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-strong sm:hidden" />
             <ConsultationDetailPanel
-              key={`${sheetConsultation.id}-${sheetConsultation.status}-${sheetConsultation.statusNote ?? ""}`}
+              key={sheetConsultation.id}
               consultation={sheetConsultation}
               clinicalSummary={clinicalSummaries[sheetConsultation.patientId]}
               onUpdated={handleConsultationMutated}
@@ -394,6 +397,7 @@ export function AgendaWorkspace({
       <ConsultationFormModal
         modalState={modalState}
         patients={patients}
+        activePackagesByPatient={activePackagesByPatient}
         clinicDefaults={clinicDefaults}
         onClose={() => setModalState({ open: false })}
         onSuccess={handleConsultationMutated}

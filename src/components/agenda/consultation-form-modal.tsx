@@ -1,7 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Building2, Home, Repeat, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Building2,
+  Home,
+  Package,
+  Repeat,
+  Wallet,
+  X,
+} from "lucide-react";
 import {
   createConsultationAction,
   createWeeklyRecurrenceAction,
@@ -19,6 +27,10 @@ import type {
   ConsultationType,
 } from "@/lib/clinic-identity";
 import {
+  formatCentsToBrlInput,
+  parseBrlInputToCents,
+} from "@/lib/format";
+import {
   addDays,
   findNextMatchingWeekdayDate,
   formatIsoDatePtBr,
@@ -29,6 +41,7 @@ import type {
   Consultation,
   ConsultationConflictItem,
 } from "@/services/consultations";
+import type { ActivePackageOption } from "@/services/financial";
 import type {
   RecurrenceEndType,
   RecurrencePreviewResult,
@@ -55,8 +68,27 @@ export interface AgendaClinicDefaults {
   clinicAddress: string | null;
   evaluationDurationMinutes: number;
   followUpDurationMinutes: number;
+  evaluationClinicPriceCents: number;
+  evaluationHomePriceCents: number;
+  followUpClinicPriceCents: number;
+  followUpHomePriceCents: number;
   scheduleStartHour: number;
   scheduleEndHour: number;
+}
+
+function getDefaultPriceForTypeModality(
+  defaults: AgendaClinicDefaults,
+  type: ConsultationType,
+  modality: ConsultationModality,
+): number {
+  if (type === "avaliacao") {
+    return modality === "consultorio"
+      ? defaults.evaluationClinicPriceCents
+      : defaults.evaluationHomePriceCents;
+  }
+  return modality === "consultorio"
+    ? defaults.followUpClinicPriceCents
+    : defaults.followUpHomePriceCents;
 }
 
 export type ConsultationModalState =
@@ -77,6 +109,7 @@ export type ConsultationModalState =
 interface ConsultationFormModalProps {
   modalState: ConsultationModalState;
   patients: AgendaPatientOption[];
+  activePackagesByPatient: Record<string, ActivePackageOption[]>;
   clinicDefaults: AgendaClinicDefaults;
   onClose: () => void;
   onSuccess: (consultation: Consultation) => void;
@@ -85,6 +118,7 @@ interface ConsultationFormModalProps {
 export function ConsultationFormModal({
   modalState,
   patients,
+  activePackagesByPatient,
   clinicDefaults,
   onClose,
   onSuccess,
@@ -101,6 +135,7 @@ export function ConsultationFormModal({
       key={modalKey}
       modalState={modalState}
       patients={patients}
+      activePackagesByPatient={activePackagesByPatient}
       clinicDefaults={clinicDefaults}
       onClose={onClose}
       onSuccess={onSuccess}
@@ -111,6 +146,7 @@ export function ConsultationFormModal({
 function ConsultationFormModalInner({
   modalState,
   patients,
+  activePackagesByPatient,
   clinicDefaults,
   onClose,
   onSuccess,
@@ -170,6 +206,48 @@ function ConsultationFormModalInner({
       : (modalState.consultation.addressOverride ?? ""),
   );
 
+  const initialPatientIdResolved =
+    modalState.mode === "create"
+      ? (modalState.initialPatientId ??
+        patients.find((p) => p.status === "ativo")?.id ??
+        "")
+      : modalState.consultation.patientId;
+  const initialSuggestedPackageId =
+    modalState.mode === "create"
+      ? ((activePackagesByPatient[initialPatientIdResolved] ?? []).find(
+          (p) => p.availableCount > 0,
+        )?.id ?? "")
+      : (modalState.consultation.packageId ?? "");
+
+  const [selectedPackageId, setSelectedPackageId] = React.useState<string>(
+    initialSuggestedPackageId,
+  );
+  const [priceInput, setPriceInput] = React.useState<string>(() => {
+    if (modalState.mode === "create") {
+      return formatCentsToBrlInput(
+        getDefaultPriceForTypeModality(
+          clinicDefaults,
+          "acompanhamento",
+          "consultorio",
+        ),
+      );
+    }
+    const existingPrice =
+      modalState.consultation.priceCents ??
+      modalState.consultation.chargeAmountCents ??
+      getDefaultPriceForTypeModality(
+        clinicDefaults,
+        modalState.consultation.type,
+        modalState.consultation.modality,
+      );
+    return formatCentsToBrlInput(existingPrice);
+  });
+  const [priceTouched, setPriceTouched] = React.useState(
+    () => modalState.mode !== "create",
+  );
+  const isPaidStandaloneLocked =
+    isEdit && editingConsultation?.chargeStatus === "paga";
+
   // Recurrence state (only used when isCreate && createKind === "recurrence")
   const [recurrenceBaseDate, setRecurrenceBaseDate] = React.useState(() =>
     modalState.mode === "create"
@@ -222,6 +300,28 @@ function ConsultationFormModalInner({
     (p) => p.status === "ativo" || p.id === editingConsultation?.patientId,
   );
   const selectedPatient = selectablePatients.find((p) => p.id === patientId);
+  const patientActivePackages = activePackagesByPatient[patientId] ?? [];
+
+  function handlePatientChange(nextPatientId: string) {
+    setPatientId(nextPatientId);
+    const nextPackages = activePackagesByPatient[nextPatientId] ?? [];
+    const suggested = nextPackages.find((p) => p.availableCount > 0);
+    setSelectedPackageId(suggested ? suggested.id : "");
+    invalidateRecurrencePreview();
+  }
+
+  function maybeSyncDefaultPrice(
+    nextType: ConsultationType,
+    nextModality: ConsultationModality,
+  ) {
+    if (!priceTouched && isCreate) {
+      setPriceInput(
+        formatCentsToBrlInput(
+          getDefaultPriceForTypeModality(clinicDefaults, nextType, nextModality),
+        ),
+      );
+    }
+  }
 
   function invalidateRecurrencePreview() {
     setRecurrencePreview(null);
@@ -244,6 +344,7 @@ function ConsultationFormModalInner({
         })),
       );
     }
+    maybeSyncDefaultPrice(nextType, modality);
     invalidateRecurrencePreview();
   }
 
@@ -325,6 +426,15 @@ function ConsultationFormModalInner({
       });
     }
 
+    const resolvedPackageId = selectedPackageId ? selectedPackageId : null;
+    const parsedPriceCents = resolvedPackageId
+      ? null
+      : parseBrlInputToCents(priceInput);
+    if (!resolvedPackageId && parsedPriceCents === null) {
+      setErrorMessage("Informe um valor válido em reais (ou 0,00 para cortesia).");
+      return null;
+    }
+
     if (recurrenceEndType === "count") {
       const parsedCount = Number(occurrenceCount);
       if (
@@ -342,6 +452,8 @@ function ConsultationFormModalInner({
         type,
         modality,
         addressOverride: modality === "domicilio" ? addressOverride : null,
+        packageId: resolvedPackageId,
+        priceCents: parsedPriceCents,
         startDate: scheduledDate,
         endType: "count" as const,
         occurrenceCount: parsedCount,
@@ -354,6 +466,8 @@ function ConsultationFormModalInner({
       type,
       modality,
       addressOverride: modality === "domicilio" ? addressOverride : null,
+      packageId: resolvedPackageId,
+      priceCents: parsedPriceCents,
       startDate: scheduledDate,
       endType: "until" as const,
       endDate: recurrenceEndDate,
@@ -437,6 +551,17 @@ function ConsultationFormModalInner({
       return;
     }
 
+    const resolvedPackageId = selectedPackageId ? selectedPackageId : null;
+    const parsedPriceCents =
+      isReschedule || resolvedPackageId
+        ? null
+        : parseBrlInputToCents(priceInput);
+    if (!isReschedule && !resolvedPackageId && parsedPriceCents === null) {
+      setErrorMessage("Informe um valor válido em reais (ou 0,00 para cortesia).");
+      setSubmitting(false);
+      return;
+    }
+
     try {
       let result;
       if (modalState.open && modalState.mode === "create") {
@@ -448,6 +573,8 @@ function ConsultationFormModalInner({
           startTime,
           durationMinutes: parsedDuration,
           addressOverride: modality === "domicilio" ? addressOverride : null,
+          packageId: resolvedPackageId,
+          priceCents: parsedPriceCents,
           allowConflict,
         });
       } else if (modalState.open && modalState.mode === "reschedule") {
@@ -470,6 +597,8 @@ function ConsultationFormModalInner({
           startTime,
           durationMinutes: parsedDuration,
           addressOverride: modality === "domicilio" ? addressOverride : null,
+          packageId: resolvedPackageId,
+          priceCents: parsedPriceCents,
           allowConflict,
           scope: isRecurringEdit ? editScope : "single",
         });
@@ -658,12 +787,10 @@ function ConsultationFormModalInner({
                   <select
                     id="consulta-paciente"
                     value={patientId}
-                    onChange={(e) => {
-                      setPatientId(e.target.value);
-                      invalidateRecurrencePreview();
-                    }}
+                    onChange={(e) => handlePatientChange(e.target.value)}
+                    disabled={isPaidStandaloneLocked}
                     required
-                    className="flex h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                    className="flex h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60"
                   >
                     <option value="" disabled>
                       Selecione um Paciente
@@ -707,6 +834,7 @@ function ConsultationFormModalInner({
                       type="button"
                       onClick={() => {
                         setModality("consultorio");
+                        maybeSyncDefaultPrice(type, "consultorio");
                         invalidateRecurrencePreview();
                       }}
                       className={cn(
@@ -723,6 +851,7 @@ function ConsultationFormModalInner({
                       type="button"
                       onClick={() => {
                         setModality("domicilio");
+                        maybeSyncDefaultPrice(type, "domicilio");
                         invalidateRecurrencePreview();
                       }}
                       className={cn(
@@ -769,6 +898,112 @@ function ConsultationFormModalInner({
                   </div>
                 </div>
               )}
+              {/* Vínculo financeiro (Pacote ativo ou Consulta avulsa) */}
+              <div className="space-y-2.5 rounded-lg border border-border bg-surface-muted/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                    {selectedPackageId ? (
+                      <Package
+                        className="h-3.5 w-3.5 text-consultorio"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Wallet
+                        className="h-3.5 w-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>Cobrança / Pacote</span>
+                  </span>
+                  {patientActivePackages.length > 0 && !isPaidStandaloneLocked ? (
+                    <span className="text-[11px] text-consultorio font-medium">
+                      {patientActivePackages.length === 1
+                        ? "Pacote ativo disponível"
+                        : `${patientActivePackages.length} Pacotes ativos`}
+                    </span>
+                  ) : null}
+                </div>
+
+                {isPaidStandaloneLocked ? (
+                  <p className="text-[11px] text-warn">
+                    Cobrança avulsa já paga ({priceInput ? `R$ ${priceInput}` : ""}) — não é possível alterar o vínculo financeiro nem o valor.
+                  </p>
+                ) : (
+                  <>
+                    {patientActivePackages.length > 0 ||
+                    editingConsultation?.packageId ? (
+                      <div className="space-y-1">
+                        <Label
+                          htmlFor="consulta-pacote"
+                          className="text-[11px] text-muted-foreground"
+                        >
+                          Vínculo financeiro
+                        </Label>
+                        <select
+                          id="consulta-pacote"
+                          value={selectedPackageId}
+                          onChange={(e) => {
+                            setSelectedPackageId(e.target.value);
+                            invalidateRecurrencePreview();
+                          }}
+                          className="flex h-9 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        >
+                          <option value="">
+                            Consulta avulsa (gera Cobrança individual)
+                          </option>
+                          {patientActivePackages.map((pkg) => (
+                            <option key={pkg.id} value={pkg.id}>
+                              Pacote de {pkg.totalConsultations} Consultas —{" "}
+                              {pkg.availableCount} livre(s) de{" "}
+                              {pkg.totalConsultations} (ref.{" "}
+                              {formatIsoDatePtBr(pkg.referenceDate)})
+                            </option>
+                          ))}
+                          {editingConsultation?.packageId &&
+                          !patientActivePackages.some(
+                            (p) => p.id === editingConsultation.packageId,
+                          ) ? (
+                            <option value={editingConsultation.packageId}>
+                              Pacote atual vinculado
+                            </option>
+                          ) : null}
+                        </select>
+                      </div>
+                    ) : null}
+
+                    {!selectedPackageId ? (
+                      <div className="space-y-1">
+                        <Label
+                          htmlFor="consulta-valor"
+                          className="text-[11px] text-muted-foreground"
+                        >
+                          Valor avulso (R$)
+                        </Label>
+                        <Input
+                          id="consulta-valor"
+                          value={priceInput}
+                          onChange={(e) => {
+                            setPriceInput(e.target.value);
+                            setPriceTouched(true);
+                          }}
+                          placeholder="0,00"
+                          inputMode="decimal"
+                          className="h-9 bg-surface text-xs font-mono-tabular"
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Informe <span className="font-mono-tabular">0,00</span>{" "}
+                          para cortesia/retorno sem gerar Cobrança.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        Esta Consulta reservará vaga no Pacote selecionado sem
+                        gerar Cobrança avulsa.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
             </>
           ) : null}
 

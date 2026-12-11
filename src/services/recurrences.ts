@@ -31,7 +31,15 @@ import {
   type Consultation,
   type ConsultationConflictItem,
 } from "@/services/consultations";
-import { getClinicSettings } from "@/services/settings";
+import {
+  assertPackageCanAllocate,
+  createStandaloneChargeIfNeeded,
+  priceCentsSchema,
+  recalculatePackageStatus,
+  syncStandaloneChargeForStatusChange,
+  syncStandaloneChargeReferenceDate,
+} from "@/services/financial";
+import { getClinicSettings, getDefaultPriceCents } from "@/services/settings";
 
 export const MAX_RECURRENCE_OCCURRENCES = 120;
 
@@ -64,6 +72,13 @@ const baseWeeklyRecurrenceSchema = z.object({
   type: consultationTypeSchema,
   modality: consultationModalitySchema,
   addressOverride: optionalTrimmedText(300),
+  packageId: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .transform((value) => (value ? value : null)),
+  priceCents: priceCentsSchema.nullable().optional(),
   startDate: isoDateSchema,
   endType: z.enum(["count", "until"]),
   occurrenceCount: z
@@ -393,11 +408,25 @@ export async function createWeeklyRecurrence(
 
   const addressOverride =
     parsed.modality === "domicilio" ? parsed.addressOverride : null;
+  const packageId = parsed.packageId ?? null;
+  const resolvedPriceCents = packageId
+    ? null
+    : parsed.priceCents !== undefined && parsed.priceCents !== null
+      ? parsed.priceCents
+      : getDefaultPriceCents(settings, parsed.type, parsed.modality);
 
   const recurrenceId = crypto.randomUUID();
 
   const { createdRecurrence, createdConsultations } = await db.transaction(
     async (tx) => {
+      if (packageId) {
+        await assertPackageCanAllocate(tx, {
+          packageId,
+          patientId: patient.id,
+          slotsNeeded: slots.length,
+        });
+      }
+
       const [rec] = await tx
         .insert(schema.recurrences)
         .values({
@@ -426,6 +455,9 @@ export async function createWeeklyRecurrence(
             id: crypto.randomUUID(),
             patientId: patient.id,
             recurrenceId: rec.id,
+            packageId,
+            priceCents: resolvedPriceCents,
+            noShowWaived: false,
             type: parsed.type,
             modality: parsed.modality,
             status: "agendada",
@@ -437,6 +469,19 @@ export async function createWeeklyRecurrence(
           })),
         )
         .returning();
+
+      if (!packageId && resolvedPriceCents && resolvedPriceCents > 0) {
+        for (const c of inserted) {
+          await createStandaloneChargeIfNeeded(tx, {
+            patientId: patient.id,
+            consultationId: c.id,
+            type: parsed.type,
+            modality: parsed.modality,
+            priceCents: resolvedPriceCents,
+            referenceDate: c.scheduledDate,
+          });
+        }
+      }
 
       return { createdRecurrence: rec, createdConsultations: inserted };
     },
@@ -562,16 +607,50 @@ export async function cancelConsultationSeries(
     throw new Error("Paciente não encontrado.");
   }
 
-  const updatedRows = await db.transaction(async (tx) => {
-    return tx
+  const { updatedRows, financialWarning } = await db.transaction(async (tx) => {
+    const updated = await tx
       .update(schema.consultations)
       .set({
         status: "cancelada",
         statusNote: parsed.statusNote,
+        noShowWaived: false,
         updatedAt: new Date(),
       })
       .where(inArray(schema.consultations.id, targetIds))
       .returning();
+
+    const affectedPackageIds = new Set<string>();
+    let warning: string | null = null;
+
+    for (const row of updated) {
+      if (row.packageId) {
+        affectedPackageIds.add(row.packageId);
+      } else {
+        const res = await syncStandaloneChargeForStatusChange(tx, {
+          consultation: {
+            id: row.id,
+            patientId: row.patientId,
+            type: row.type === "avaliacao" ? "avaliacao" : "acompanhamento",
+            modality:
+              row.modality === "domicilio" ? "domicilio" : "consultorio",
+            scheduledDate: row.scheduledDate,
+            packageId: row.packageId,
+            priceCents: row.priceCents,
+          },
+          nextStatus: "cancelada",
+          nextNoShowWaived: false,
+        });
+        if (res.financialWarning && !warning) {
+          warning = res.financialWarning;
+        }
+      }
+    }
+
+    for (const pkgId of affectedPackageIds) {
+      await recalculatePackageStatus(tx, pkgId);
+    }
+
+    return { updatedRows: updated, financialWarning: warning };
   });
 
   const updatedMap = new Map(updatedRows.map((r) => [r.id, r]));
@@ -585,8 +664,11 @@ export async function cancelConsultationSeries(
     );
   }
 
-  const updatedAnchor =
+  const updatedAnchorBase =
     affectedConsultations.find((c) => c.id === anchor.id) ?? anchor;
+  const updatedAnchor = financialWarning
+    ? { ...updatedAnchorBase, financialWarning }
+    : updatedAnchorBase;
 
   return {
     consultation: updatedAnchor,
@@ -693,6 +775,7 @@ export async function updateConsultationSeries(
         .where(eq(schema.consultations.id, item.id))
         .returning();
       if (updated) {
+        await syncStandaloneChargeReferenceDate(tx, item.id, item.scheduledDate);
         results.push(updated);
       }
     }
@@ -787,6 +870,7 @@ export async function rescheduleConsultationSeries(
         .where(eq(schema.consultations.id, item.id))
         .returning();
       if (updated) {
+        await syncStandaloneChargeReferenceDate(tx, item.id, item.scheduledDate);
         results.push(updated);
       }
     }

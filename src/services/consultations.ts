@@ -25,8 +25,20 @@ import {
   TIME_24H_PATTERN,
 } from "@/lib/schedule";
 import {
+  assertPackageCanAllocate,
+  createStandaloneChargeIfNeeded,
+  isConsultationAllocatingSlot,
+  priceCentsSchema,
+  recalculatePackageStatus,
+  switchConsultationBillingTx,
+  syncStandaloneChargeForStatusChange,
+  syncStandaloneChargeReferenceDate,
+  type ChargeStatus,
+} from "@/services/financial";
+import {
   getClinicSettings,
   getDefaultDurationMinutes,
+  getDefaultPriceCents,
 } from "@/services/settings";
 
 export type ConsultationStatus =
@@ -71,6 +83,13 @@ const optionalTrimmedText = (maxLength: number) =>
     .optional()
     .transform((value) => (value ? value : null));
 
+const optionalPackageIdSchema = z
+  .string()
+  .trim()
+  .nullable()
+  .optional()
+  .transform((value) => (value ? value : null));
+
 export const createConsultationSchema = z.object({
   patientId: z.string().trim().min(1, "Selecione um Paciente."),
   type: consultationTypeSchema,
@@ -79,6 +98,8 @@ export const createConsultationSchema = z.object({
   startTime: startTimeSchema,
   durationMinutes: durationMinutesSchema.optional(),
   addressOverride: optionalTrimmedText(300),
+  packageId: optionalPackageIdSchema,
+  priceCents: priceCentsSchema.nullable().optional(),
   allowConflict: z.boolean().optional().default(false),
 });
 
@@ -87,6 +108,7 @@ export type CreateConsultationInput = z.input<typeof createConsultationSchema>;
 export const updateConsultationStatusSchema = z.object({
   status: consultationStatusSchema,
   statusNote: optionalTrimmedText(500),
+  noShowWaived: z.boolean().optional(),
 });
 
 export type UpdateConsultationStatusInput = z.input<
@@ -165,11 +187,16 @@ function queryConsultationsWithPatient(db: ReturnType<typeof getDb>) {
     .select({
       consultation: schema.consultations,
       patient: schema.patients,
+      charge: schema.charges,
     })
     .from(schema.consultations)
     .innerJoin(
       schema.patients,
       eq(schema.consultations.patientId, schema.patients.id),
+    )
+    .leftJoin(
+      schema.charges,
+      eq(schema.charges.consultationId, schema.consultations.id),
     );
 }
 
@@ -276,6 +303,13 @@ export interface Consultation {
   id: string;
   patientId: string;
   recurrenceId: string | null;
+  packageId: string | null;
+  priceCents: number | null;
+  noShowWaived: boolean;
+  chargeId: string | null;
+  chargeStatus: ChargeStatus | null;
+  chargeAmountCents: number | null;
+  financialWarning?: string | null;
   patientName: string;
   patientPhone: string | null;
   patientAddress: string | null;
@@ -297,11 +331,13 @@ export interface Consultation {
 interface JoinedConsultationRow {
   consultation: typeof schema.consultations.$inferSelect;
   patient: typeof schema.patients.$inferSelect;
+  charge?: typeof schema.charges.$inferSelect | null;
 }
 
 export function mapConsultationRow(
   row: JoinedConsultationRow,
   clinicAddress: string | null,
+  financialWarning?: string | null,
 ): Consultation {
   const type =
     row.consultation.type === "avaliacao" ? "avaliacao" : "acompanhamento";
@@ -321,10 +357,25 @@ export function mapConsultationRow(
       ? clinicAddress
       : (addressOverride ?? row.patient.address ?? null);
 
+  const chargeStatus: ChargeStatus | null = row.charge
+    ? row.charge.status === "paga"
+      ? "paga"
+      : row.charge.status === "cancelada"
+        ? "cancelada"
+        : "pendente"
+    : null;
+
   return {
     id: row.consultation.id,
     patientId: row.consultation.patientId,
     recurrenceId: row.consultation.recurrenceId ?? null,
+    packageId: row.consultation.packageId ?? null,
+    priceCents: row.consultation.priceCents ?? null,
+    noShowWaived: Boolean(row.consultation.noShowWaived),
+    chargeId: row.charge?.id ?? null,
+    chargeStatus,
+    chargeAmountCents: row.charge?.amountCents ?? null,
+    ...(financialWarning !== undefined ? { financialWarning } : {}),
     patientName: row.patient.name,
     patientPhone: row.patient.phone,
     patientAddress: row.patient.address,
@@ -399,30 +450,64 @@ export async function createConsultation(
     { allowConflict: parsed.allowConflict },
   );
 
-  const [created] = await db
-    .insert(schema.consultations)
-    .values({
-      id: crypto.randomUUID(),
-      patientId: patient.id,
-      type: parsed.type,
-      modality: parsed.modality,
-      status: "agendada",
-      scheduledDate: parsed.scheduledDate,
-      startTime: parsed.startTime,
-      durationMinutes,
-      addressOverride,
-      statusNote: null,
-    })
-    .returning();
+  const packageId = parsed.packageId ?? null;
+  const resolvedPriceCents = packageId
+    ? null
+    : parsed.priceCents !== undefined && parsed.priceCents !== null
+      ? parsed.priceCents
+      : getDefaultPriceCents(settings, parsed.type, parsed.modality);
 
-  if (!created) {
+  const created = await db.transaction(async (tx) => {
+    if (packageId) {
+      await assertPackageCanAllocate(tx, {
+        packageId,
+        patientId: patient.id,
+        slotsNeeded: 1,
+      });
+    }
+
+    const [inserted] = await tx
+      .insert(schema.consultations)
+      .values({
+        id: crypto.randomUUID(),
+        patientId: patient.id,
+        packageId,
+        priceCents: resolvedPriceCents,
+        noShowWaived: false,
+        type: parsed.type,
+        modality: parsed.modality,
+        status: "agendada",
+        scheduledDate: parsed.scheduledDate,
+        startTime: parsed.startTime,
+        durationMinutes,
+        addressOverride,
+        statusNote: null,
+      })
+      .returning();
+
+    if (!inserted) {
+      throw new Error("Não foi possível agendar a Consulta.");
+    }
+
+    if (!packageId && resolvedPriceCents && resolvedPriceCents > 0) {
+      await createStandaloneChargeIfNeeded(tx, {
+        patientId: patient.id,
+        consultationId: inserted.id,
+        type: parsed.type,
+        modality: parsed.modality,
+        priceCents: resolvedPriceCents,
+        referenceDate: parsed.scheduledDate,
+      });
+    }
+
+    return inserted;
+  });
+
+  const found = await getConsultationById(created.id);
+  if (!found) {
     throw new Error("Não foi possível agendar a Consulta.");
   }
-
-  return mapConsultationRow(
-    { consultation: created, patient },
-    settings.clinicAddress,
-  );
+  return found;
 }
 
 export async function updateConsultationStatus(
@@ -436,26 +521,75 @@ export async function updateConsultationStatus(
     parsed.status === "cancelada" || parsed.status === "falta"
       ? parsed.statusNote
       : null;
+  const nextNoShowWaived =
+    parsed.status === "falta" ? (parsed.noShowWaived ?? false) : false;
 
-  const [updated] = await db
-    .update(schema.consultations)
-    .set({
+  const { financialWarning } = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(schema.consultations)
+      .where(eq(schema.consultations.id, id))
+      .limit(1);
+
+    if (!current) {
+      throw new Error("Consulta não encontrada.");
+    }
+
+    const wasAllocating = isConsultationAllocatingSlot({
+      status: current.status,
+      noShowWaived: current.noShowWaived,
+    });
+    const willAllocate = isConsultationAllocatingSlot({
       status: parsed.status,
-      statusNote,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.consultations.id, id))
-    .returning();
+      noShowWaived: nextNoShowWaived,
+    });
 
-  if (!updated) {
-    throw new Error("Consulta não encontrada.");
-  }
+    if (current.packageId && !wasAllocating && willAllocate) {
+      await assertPackageCanAllocate(tx, {
+        packageId: current.packageId,
+        patientId: current.patientId,
+        slotsNeeded: 1,
+        excludeConsultationIds: [current.id],
+      });
+    }
 
-  const found = await getConsultationById(updated.id);
+    await tx
+      .update(schema.consultations)
+      .set({
+        status: parsed.status,
+        statusNote,
+        noShowWaived: nextNoShowWaived,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.consultations.id, id));
+
+    if (current.packageId) {
+      await recalculatePackageStatus(tx, current.packageId);
+      return { financialWarning: null };
+    }
+
+    return syncStandaloneChargeForStatusChange(tx, {
+      consultation: {
+        id: current.id,
+        patientId: current.patientId,
+        type:
+          current.type === "avaliacao" ? "avaliacao" : "acompanhamento",
+        modality:
+          current.modality === "domicilio" ? "domicilio" : "consultorio",
+        scheduledDate: current.scheduledDate,
+        packageId: current.packageId,
+        priceCents: current.priceCents,
+      },
+      nextStatus: parsed.status,
+      nextNoShowWaived,
+    });
+  });
+
+  const found = await getConsultationById(id);
   if (!found) {
     throw new Error("Consulta não encontrada.");
   }
-  return found;
+  return financialWarning ? { ...found, financialWarning } : found;
 }
 
 export async function updateConsultation(
@@ -503,29 +637,72 @@ export async function updateConsultation(
   const addressOverride =
     parsed.modality === "domicilio" ? parsed.addressOverride : null;
 
-  const [updated] = await db
-    .update(schema.consultations)
-    .set({
-      patientId: patient.id,
-      type: parsed.type,
-      modality: parsed.modality,
-      scheduledDate: parsed.scheduledDate,
-      startTime: parsed.startTime,
-      durationMinutes: parsed.durationMinutes,
-      addressOverride,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.consultations.id, id))
-    .returning();
+  const hasExplicitPackage = input.packageId !== undefined;
+  const nextPackageId = hasExplicitPackage
+    ? (parsed.packageId ?? null)
+    : current.packageId;
 
-  if (!updated) {
+  const nextPriceCents = nextPackageId
+    ? null
+    : parsed.priceCents !== undefined && parsed.priceCents !== null
+      ? parsed.priceCents
+      : current.packageId
+        ? getDefaultPriceCents(settings, parsed.type, parsed.modality)
+        : (current.priceCents ??
+          getDefaultPriceCents(settings, parsed.type, parsed.modality));
+
+  await db.transaction(async (tx) => {
+    const billing = await switchConsultationBillingTx(tx, {
+      consultation: {
+        id: current.id,
+        patientId: current.patientId,
+        status: current.status,
+        noShowWaived: current.noShowWaived,
+        packageId: current.packageId,
+        priceCents: current.priceCents,
+      },
+      nextPatientId: patient.id,
+      nextPackageId,
+      nextPriceCents,
+      nextType: parsed.type,
+      nextModality: parsed.modality,
+      nextScheduledDate: parsed.scheduledDate,
+    });
+
+    const [updated] = await tx
+      .update(schema.consultations)
+      .set({
+        patientId: patient.id,
+        packageId: billing.packageId,
+        priceCents: billing.priceCents,
+        type: parsed.type,
+        modality: parsed.modality,
+        scheduledDate: parsed.scheduledDate,
+        startTime: parsed.startTime,
+        durationMinutes: parsed.durationMinutes,
+        addressOverride,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.consultations.id, id))
+      .returning();
+
+    if (!updated) {
+      throw new Error("Não foi possível atualizar a Consulta.");
+    }
+
+    if (current.packageId && current.packageId !== billing.packageId) {
+      await recalculatePackageStatus(tx, current.packageId);
+    }
+    if (billing.packageId) {
+      await recalculatePackageStatus(tx, billing.packageId);
+    }
+  });
+
+  const found = await getConsultationById(id);
+  if (!found) {
     throw new Error("Não foi possível atualizar a Consulta.");
   }
-
-  return mapConsultationRow(
-    { consultation: updated, patient },
-    settings.clinicAddress,
-  );
+  return found;
 }
 
 export async function rescheduleConsultation(
@@ -535,12 +712,9 @@ export async function rescheduleConsultation(
   const parsed = rescheduleConsultationSchema.parse(input);
   const db = getDb();
 
-  const [existingRows, settings] = await Promise.all([
-    queryConsultationsWithPatient(db)
-      .where(eq(schema.consultations.id, id))
-      .limit(1),
-    getClinicSettings(),
-  ]);
+  const existingRows = await queryConsultationsWithPatient(db)
+    .where(eq(schema.consultations.id, id))
+    .limit(1);
 
   const existing = existingRows[0];
   if (!existing) {
@@ -561,25 +735,30 @@ export async function rescheduleConsultation(
     );
   }
 
-  const [updated] = await db
-    .update(schema.consultations)
-    .set({
-      scheduledDate: parsed.scheduledDate,
-      startTime: parsed.startTime,
-      durationMinutes: nextDuration,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.consultations.id, id))
-    .returning();
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(schema.consultations)
+      .set({
+        scheduledDate: parsed.scheduledDate,
+        startTime: parsed.startTime,
+        durationMinutes: nextDuration,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.consultations.id, id))
+      .returning();
 
-  if (!updated) {
+    if (!updated) {
+      throw new Error("Não foi possível remarcar a Consulta.");
+    }
+
+    await syncStandaloneChargeReferenceDate(tx, id, parsed.scheduledDate);
+  });
+
+  const found = await getConsultationById(id);
+  if (!found) {
     throw new Error("Não foi possível remarcar a Consulta.");
   }
-
-  return mapConsultationRow(
-    { consultation: updated, patient: existing.patient },
-    settings.clinicAddress,
-  );
+  return found;
 }
 
 export interface ListConsultationsByDateRangeInput {

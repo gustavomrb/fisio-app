@@ -13,19 +13,16 @@ import {
 import { ModalityBadge } from "@/components/agenda/consultation-badges";
 import { PatientCadastroTab } from "@/components/patients/patient-cadastro-tab";
 import { PatientConsultationsTab } from "@/components/patients/patient-consultations-tab";
+import { PatientFinancialHeaderBadge } from "@/components/patients/patient-financial-header-badge";
+import { PatientFinancialTab } from "@/components/patients/patient-financial-tab";
 import { PatientProntuarioTab } from "@/components/patients/patient-prontuario-tab";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { getInitials } from "@/lib/clinic-identity";
 import { formatBrazilianPhone } from "@/lib/format";
 import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
 import { getTodayIsoDate } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import { listConsultationsByPatient } from "@/services/consultations";
+import { getPatientFinancialOverview } from "@/services/financial";
 import { getPatientMedicalRecord } from "@/services/medical-records";
 import { getPatientById } from "@/services/patients";
 import { getClinicSettings } from "@/services/settings";
@@ -75,12 +72,17 @@ export default async function PatientDetailPage({
     notFound();
   }
 
-  const [consultationsHistory, medicalRecord, clinicSettings] =
-    await Promise.all([
-      listConsultationsByPatient(patient.id),
-      getPatientMedicalRecord(patient.id),
-      getClinicSettings(),
-    ]);
+  const [
+    consultationsHistory,
+    medicalRecord,
+    clinicSettings,
+    financialOverview,
+  ] = await Promise.all([
+    listConsultationsByPatient(patient.id),
+    getPatientMedicalRecord(patient.id),
+    getClinicSettings(),
+    getPatientFinancialOverview(patient.id),
+  ]);
   const todayIso = getTodayIsoDate();
   const activeTab = parseTab(resolvedSearchParams.tab);
   const formattedPhone = patient.phone
@@ -149,6 +151,14 @@ export default async function PatientDetailPage({
                   Telefone não informado
                 </p>
               )}
+
+              <PatientFinancialHeaderBadge
+                patientId={patient.id}
+                activePackages={financialOverview.activePackages}
+                totalAvailableSlots={financialOverview.totalAvailableSlots}
+                pendingCharges={financialOverview.pendingCharges}
+                pendingTotalCents={financialOverview.pendingTotalCents}
+              />
             </div>
           </div>
         </div>
@@ -195,7 +205,15 @@ export default async function PatientDetailPage({
         {PATIENT_TABS.map(({ id: tabId, label, icon: Icon }) => {
           const isActive = activeTab === tabId;
           const badgeCount =
-            tabId === "prontuario" ? medicalRecord.pendingCount : 0;
+            tabId === "prontuario"
+              ? medicalRecord.pendingCount
+              : tabId === "financeiro"
+                ? financialOverview.pendingCount
+                : 0;
+          const badgeAriaLabel =
+            tabId === "prontuario"
+              ? `${badgeCount} pendências clínicas`
+              : `${badgeCount} Cobranças pendentes`;
           return (
             <Link
               key={tabId}
@@ -212,7 +230,7 @@ export default async function PatientDetailPage({
               <span>{label}</span>
               {badgeCount > 0 ? (
                 <span
-                  aria-label={`${badgeCount} pendências clínicas`}
+                  aria-label={badgeAriaLabel}
                   className="inline-flex min-w-4.5 items-center justify-center rounded-full bg-warn-soft px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-warn"
                 >
                   {badgeCount}
@@ -257,21 +275,10 @@ export default async function PatientDetailPage({
       ) : null}
 
       {activeTab === "financeiro" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Wallet
-                className="h-4 w-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span>Pacotes &amp; Cobranças</span>
-            </CardTitle>
-            <CardDescription>
-              A contratação de Pacotes, saldo de vagas e quitação de Cobranças
-              do Paciente serão habilitados na fatia Financeira.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <PatientFinancialTab
+          overview={financialOverview}
+          todayIso={todayIso}
+        />
       ) : null}
     </div>
   );
