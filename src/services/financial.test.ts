@@ -8,6 +8,8 @@ import {
 import {
   cancelPackage,
   createPackage,
+  exportChargesCsv,
+  getMonthlyFinancialPanel,
   getPatientFinancialOverview,
   markChargePaid,
   revertChargeToPending,
@@ -388,5 +390,214 @@ describe("Serviço Financeiro (Pacotes, Cobranças e Regras nas Consultas)", () 
     });
     expect(cancelledWithCharge.status).toBe("cancelado");
     expect(cancelledWithCharge.charge?.status).toBe("cancelada");
+  });
+
+  it("calcula indicadores mensais (Recebido por data de pagamento, Previsto no mês, Total em aberto geral) e filtra Cobranças por mês/ano, status e Paciente", async () => {
+    const ana = await createPatient({ name: "Ana Silva" });
+    const bruno = await createPatient({ name: "Bruno Costa" });
+
+    // 1. Cobrança de Maio (pendente) -> entra no Total em aberto geral, mas não em Previsto de Junho
+    const mayPending = await createPackage({
+      patientId: ana.id,
+      totalConsultations: 4,
+      totalPriceCents: 40000,
+      referenceDate: "2026-05-15",
+    });
+
+    // 2. Cobrança de Maio paga em Junho -> entra em Recebido de Junho (pela data de pagamento!)
+    const mayPaidInJune = await createPackage({
+      patientId: ana.id,
+      totalConsultations: 2,
+      totalPriceCents: 25000,
+      referenceDate: "2026-05-28",
+    });
+    await markChargePaid(mayPaidInJune.charge!.id, { paidAt: "2026-06-03" });
+
+    // 3. Cobrança de Junho paga em Junho (Bruno) -> entra em Recebido de Junho e na lista de Junho
+    const junePaidInJune = await createConsultation({
+      patientId: bruno.id,
+      type: "acompanhamento",
+      modality: "consultorio",
+      scheduledDate: "2026-06-10",
+      startTime: "10:00",
+      priceCents: 15000,
+    });
+    const brunoOverview = await getPatientFinancialOverview(bruno.id);
+    const junePaidCharge = brunoOverview.charges.find(
+      (c) => c.consultationId === junePaidInJune.id,
+    )!;
+    await markChargePaid(junePaidCharge.id, { paidAt: "2026-06-10" });
+
+    // 4. Cobrança de Junho paga em Julho -> NÃO entra em Recebido de Junho (paidAt é Julho)
+    const junePaidInJuly = await createPackage({
+      patientId: bruno.id,
+      totalConsultations: 3,
+      totalPriceCents: 30000,
+      referenceDate: "2026-06-29",
+    });
+    await markChargePaid(junePaidInJuly.charge!.id, { paidAt: "2026-07-02" });
+
+    // 5. Cobrança de Junho pendente (Ana) -> entra em Previsto de Junho e Total em aberto geral
+    await createConsultation({
+      patientId: ana.id,
+      type: "avaliacao",
+      modality: "domicilio",
+      scheduledDate: "2026-06-18",
+      startTime: "14:00",
+      priceCents: 22000,
+    });
+
+    // 6. Cobrança de Junho cancelada (Bruno) -> não entra em Recebido, Previsto nem Total em aberto
+    const juneCancelled = await createPackage({
+      patientId: bruno.id,
+      totalConsultations: 5,
+      totalPriceCents: 50000,
+      referenceDate: "2026-06-20",
+    });
+    await cancelPackage(juneCancelled.id, { chargeAction: "cancel" });
+
+    // 7. Cobrança de Julho pendente -> entra no Total em aberto geral, mas não em Previsto de Junho
+    await createPackage({
+      patientId: bruno.id,
+      totalConsultations: 2,
+      totalPriceCents: 18000,
+      referenceDate: "2026-07-05",
+    });
+
+    // Consulta do painel de Junho/2026 sem filtros adicionais
+    const juneAll = await getMonthlyFinancialPanel({ year: 2026, month: 6 });
+
+    // Recebido em Junho (paidAt em 2026-06): 25000 + 15000 = 40000
+    expect(juneAll.receivedInMonthCents).toBe(40000);
+    expect(juneAll.receivedInMonthCount).toBe(2);
+
+    // Previsto em Junho (pendente com referenceDate em 2026-06): 22000
+    expect(juneAll.expectedInMonthCents).toBe(22000);
+    expect(juneAll.expectedInMonthCount).toBe(1);
+
+    // Total em aberto geral (pendente de todos os meses): 40000 (Maio) + 22000 (Junho) + 18000 (Julho) = 80000
+    expect(juneAll.totalOpenAllTimeCents).toBe(80000);
+    expect(juneAll.totalOpenAllTimeCount).toBe(3);
+
+    // Lista de Junho (referenceDate em 2026-06): 4 cobranças (#3, #4, #5, #6)
+    expect(juneAll.charges).toHaveLength(4);
+    expect(mayPending.charge?.id).toBeDefined();
+
+    // Filtro por status = pendente em Junho
+    const junePending = await getMonthlyFinancialPanel({
+      year: 2026,
+      month: 6,
+      status: "pendente",
+    });
+    expect(junePending.charges).toHaveLength(1);
+    expect(junePending.charges[0]?.patientName).toBe("Ana Silva");
+    expect(junePending.charges[0]?.amountCents).toBe(22000);
+    // Indicadores mensais permanecem consistentes com o mês
+    expect(junePending.receivedInMonthCents).toBe(40000);
+    expect(junePending.totalOpenAllTimeCents).toBe(80000);
+
+    // Filtro por status = cancelada + patientId = Bruno
+    const juneCancelledBruno = await getMonthlyFinancialPanel({
+      year: 2026,
+      month: 6,
+      status: "cancelada",
+      patientId: bruno.id,
+    });
+    expect(juneCancelledBruno.charges).toHaveLength(1);
+    expect(juneCancelledBruno.charges[0]?.status).toBe("cancelada");
+    expect(juneCancelledBruno.charges[0]?.patientId).toBe(bruno.id);
+
+    // Filtro por status = paga + patientId = Ana em Junho (referência de Junho -> 0, pois a de Ana paga em Junho tinha referência em Maio)
+    const junePaidAna = await getMonthlyFinancialPanel({
+      year: 2026,
+      month: 6,
+      status: "paga",
+      patientId: ana.id,
+    });
+    expect(junePaidAna.charges).toHaveLength(0);
+  });
+
+  it("gera CSV PT-BR com BOM, delimitador ';', valores BRL e datas DD/MM/AAAA respeitando escopos (month, year, all) e filtros ativos", async () => {
+    const ana = await createPatient({ name: "Ana; \"Paula\" Silva" });
+    const bruno = await createPatient({ name: "Bruno Lima" });
+
+    // 2025 (ano anterior) - paga
+    const pkg2025 = await createPackage({
+      patientId: ana.id,
+      totalConsultations: 10,
+      totalPriceCents: 150000,
+      referenceDate: "2025-11-10",
+    });
+    await markChargePaid(pkg2025.charge!.id, { paidAt: "2025-11-12" });
+
+    // 2026-05 (outro mês do mesmo ano) - pendente
+    await createConsultation({
+      patientId: bruno.id,
+      type: "avaliacao",
+      modality: "domicilio",
+      scheduledDate: "2026-05-20",
+      startTime: "10:00",
+      priceCents: 15000,
+    });
+
+    // 2026-06 (mês selecionado) - paga e pendente
+    const pkgJune = await createPackage({
+      patientId: ana.id,
+      totalConsultations: 5,
+      totalPriceCents: 60050,
+      referenceDate: "2026-06-05",
+    });
+    await markChargePaid(pkgJune.charge!.id, { paidAt: "2026-06-06" });
+
+    await createConsultation({
+      patientId: bruno.id,
+      type: "acompanhamento",
+      modality: "consultorio",
+      scheduledDate: "2026-06-15",
+      startTime: "09:00",
+      priceCents: 15000,
+    });
+
+    // Escopo Mês selecionado (2026-06) sem filtro de status/Paciente
+    const monthExport = await exportChargesCsv({
+      scope: "month",
+      year: 2026,
+      month: 6,
+    });
+    expect(monthExport.filename).toBe("cobrancas-2026-06.csv");
+    expect(monthExport.rowCount).toBe(2);
+    expect(monthExport.csv.startsWith("\uFEFF")).toBe(true);
+
+    const monthLines = monthExport.csv.slice(1).split("\r\n");
+    expect(monthLines[0]).toBe(
+      "Data de referência;Paciente;Origem;Descrição;Valor (BRL);Status;Data de pagamento",
+    );
+    expect(monthLines[1]).toBe(
+      '05/06/2026;"Ana; ""Paula"" Silva";Pacote;Pacote de 5 Consultas;600,50;Paga;06/06/2026',
+    );
+    expect(monthLines[2]).toBe(
+      "15/06/2026;Bruno Lima;Consulta avulsa;Consulta (Acompanhamento • Consultório);150,00;Pendente;",
+    );
+
+    // Escopo Ano selecionado (2026) filtrado por Paciente = Bruno
+    const yearBrunoExport = await exportChargesCsv({
+      scope: "year",
+      year: 2026,
+      patientId: bruno.id,
+    });
+    expect(yearBrunoExport.filename).toBe("cobrancas-2026.csv");
+    expect(yearBrunoExport.rowCount).toBe(2);
+
+    // Escopo Todo o período filtrado por status = paga
+    const allPaidExport = await exportChargesCsv({
+      scope: "all",
+      status: "paga",
+    });
+    expect(allPaidExport.filename).toBe("cobrancas-completo.csv");
+    expect(allPaidExport.rowCount).toBe(2);
+    const allPaidLines = allPaidExport.csv.slice(1).split("\r\n");
+    expect(allPaidLines[1]).toContain("10/11/2025");
+    expect(allPaidLines[1]).toContain("1500,00");
+    expect(allPaidLines[1]).toContain("12/11/2025");
   });
 });

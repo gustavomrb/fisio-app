@@ -17,13 +17,15 @@ import {
 import { useTheme } from "next-themes";
 import { signOutCurrentDeviceAction } from "@/app/actions/auth";
 import { updateThemePreferenceAction } from "@/app/actions/settings";
+import { PendenciesDrawer } from "@/components/shell/pendencies-drawer";
 import { useMounted } from "@/hooks/use-mounted";
 import {
   getClinicInitials,
   type ThemePreference,
 } from "@/lib/clinic-identity";
-import { NEW_CONSULTATION_EVENT } from "@/lib/schedule";
+import { NEW_CONSULTATION_EVENT, NEW_PACKAGE_EVENT } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
+import type { GlobalPendenciesSummary } from "@/services/pendencies";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -31,6 +33,7 @@ interface AppShellProps {
   clinicName: string;
   logoDataUrl: string | null;
   themePreference: ThemePreference;
+  pendencies: GlobalPendenciesSummary;
 }
 
 const PRIMARY_NAV = [
@@ -64,6 +67,13 @@ function getContextualAction(pathname: string): ContextualAction | null {
     return {
       href: "/pacientes/novo",
       label: "Novo Paciente",
+    };
+  }
+  if (pathname === "/financeiro") {
+    return {
+      href: "/financeiro?novoPacote=1",
+      label: "Novo Pacote",
+      eventName: NEW_PACKAGE_EVENT,
     };
   }
   return null;
@@ -103,11 +113,13 @@ export function AppShell({
   clinicName,
   logoDataUrl,
   themePreference,
+  pendencies,
 }: AppShellProps) {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useMounted();
   const syncedThemeRef = React.useRef<ThemePreference | null>(null);
+  const [pendenciesOpen, setPendenciesOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!mounted) return;
@@ -250,16 +262,34 @@ export function AppShell({
               />
             ) : null}
 
-            <div
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-muted-foreground"
-              aria-label="Pendências: 0"
+            <button
+              type="button"
+              onClick={() => setPendenciesOpen(true)}
+              aria-label={`Abrir Pendências (${pendencies.totalCount})`}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                pendencies.totalCount > 0
+                  ? "border-warn/40 bg-warn-soft/50 text-foreground hover:bg-warn-soft"
+                  : "border-border bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground",
+              )}
             >
-              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              <Bell
+                className={cn(
+                  "h-3.5 w-3.5",
+                  pendencies.totalCount > 0 && "text-warn",
+                )}
+                aria-hidden="true"
+              />
               <span>Pendências</span>
-              <span className="font-mono-tabular font-semibold text-foreground">
-                0
+              <span
+                className={cn(
+                  "font-mono-tabular font-semibold",
+                  pendencies.totalCount > 0 ? "text-warn" : "text-foreground",
+                )}
+              >
+                {pendencies.totalCount}
               </span>
-            </div>
+            </button>
           </div>
         </header>
 
@@ -294,6 +324,26 @@ export function AppShell({
                 className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
               />
             ) : null}
+
+            <button
+              type="button"
+              onClick={() => setPendenciesOpen(true)}
+              aria-label={`Abrir Pendências (${pendencies.totalCount})`}
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
+            >
+              <Bell
+                className={cn(
+                  "h-4 w-4",
+                  pendencies.totalCount > 0 && "text-warn",
+                )}
+                aria-hidden="true"
+              />
+              {pendencies.totalCount > 0 ? (
+                <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-warn px-1 font-mono-tabular text-[10px] font-semibold leading-4 text-white">
+                  {pendencies.totalCount > 99 ? "99+" : pendencies.totalCount}
+                </span>
+              ) : null}
+            </button>
 
             <button
               type="button"
@@ -361,6 +411,12 @@ export function AppShell({
           })}
         </nav>
       </div>
+
+      <PendenciesDrawer
+        open={pendenciesOpen}
+        onClose={() => setPendenciesOpen(false)}
+        pendencies={pendencies}
+      />
     </div>
   );
 }

@@ -114,6 +114,7 @@ function handleConsultationError(
 }
 
 function revalidateConsultationPaths(patientId: string) {
+  revalidatePath("/", "layout");
   revalidatePath("/agenda");
   revalidatePath(`/pacientes/${patientId}`);
   revalidatePath("/financeiro");

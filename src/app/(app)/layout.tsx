@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { requireSession } from "@/lib/auth/guard";
+import { getGlobalPendencies } from "@/services/pendencies";
 import { getClinicSettings } from "@/services/settings";
 import { AppShell } from "@/components/shell/app-shell";
 
@@ -11,9 +12,10 @@ export default async function ProtectedAppLayout({
   const hdrs = await headers();
   const pathname = hdrs.get("x-fisio-pathname") ?? "/agenda";
   const search = hdrs.get("x-fisio-search") ?? "";
-  const [session, settings] = await Promise.all([
+  const [session, settings, pendencies] = await Promise.all([
     requireSession(`${pathname}${search}`),
     getClinicSettings(),
+    getGlobalPendencies(),
   ]);
 
   return (
@@ -22,6 +24,7 @@ export default async function ProtectedAppLayout({
       clinicName={settings.clinicName}
       logoDataUrl={settings.logoDataUrl}
       themePreference={settings.themePreference}
+      pendencies={pendencies}
     >
       {children}
     </AppShell>

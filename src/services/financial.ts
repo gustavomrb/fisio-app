@@ -1,12 +1,16 @@
 import crypto from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import type {
   ConsultationModality,
   ConsultationType,
 } from "@/lib/clinic-identity";
-import { getTodayIsoDate, isValidIsoDate } from "@/lib/schedule";
+import {
+  formatIsoDatePtBr,
+  getTodayIsoDate,
+  isValidIsoDate,
+} from "@/lib/schedule";
 
 export type PackageStatus = "ativo" | "concluido" | "cancelado";
 export type ChargeOrigin = "consulta_avulsa" | "pacote";
@@ -127,6 +131,84 @@ export interface PatientFinancialOverview {
   pendingCharges: Charge[];
   pendingCount: number;
   pendingTotalCents: number;
+}
+
+export interface FinancialChargeListItem extends Charge {
+  patientName: string;
+  patientStatus: "ativo" | "inativo";
+}
+
+export type ChargeStatusFilter = "all" | ChargeStatus;
+
+export const monthlyFinancialPanelInputSchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  month: z.number().int().min(1).max(12),
+  status: z.enum(["all", "pendente", "paga", "cancelada"]).default("all"),
+  patientId: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .transform((value) => (value ? value : null)),
+});
+
+export type MonthlyFinancialPanelInput = z.input<
+  typeof monthlyFinancialPanelInputSchema
+>;
+
+export interface MonthlyFinancialPanelData {
+  year: number;
+  month: number;
+  receivedInMonthCents: number;
+  receivedInMonthCount: number;
+  expectedInMonthCents: number;
+  expectedInMonthCount: number;
+  totalOpenAllTimeCents: number;
+  totalOpenAllTimeCount: number;
+  charges: FinancialChargeListItem[];
+}
+
+export type CsvExportScope = "month" | "year" | "all";
+
+export const exportChargesCsvSchema = z
+  .object({
+    scope: z.enum(["month", "year", "all"]).default("month"),
+    year: z.number().int().min(2000).max(2100).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+    status: z.enum(["all", "pendente", "paga", "cancelada"]).default("all"),
+    patientId: z
+      .string()
+      .trim()
+      .nullable()
+      .optional()
+      .transform((value) => (value ? value : null)),
+  })
+  .superRefine((data, ctx) => {
+    if (data.scope === "month") {
+      if (data.year === undefined || data.month === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["month"],
+          message: "Informe ano e mês para exportar o mês selecionado.",
+        });
+      }
+    } else if (data.scope === "year") {
+      if (data.year === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["year"],
+          message: "Informe o ano para exportar o ano selecionado.",
+        });
+      }
+    }
+  });
+
+export type ExportChargesCsvInput = z.input<typeof exportChargesCsvSchema>;
+
+export interface ExportChargesCsvResult {
+  csv: string;
+  filename: string;
+  rowCount: number;
 }
 
 export type DbOrTx = Pick<
@@ -914,4 +996,222 @@ export async function listActivePackagesByPatientIds(
   }
 
   return result;
+}
+
+export function getMonthDateRange(year: number, month: number): {
+  start: string;
+  end: string;
+} {
+  const paddedMonth = String(month).padStart(2, "0");
+  return {
+    start: `${year}-${paddedMonth}-01`,
+    end: `${year}-${paddedMonth}-31`,
+  };
+}
+
+export function getYearDateRange(year: number): {
+  start: string;
+  end: string;
+} {
+  return {
+    start: `${year}-01-01`,
+    end: `${year}-12-31`,
+  };
+}
+
+export async function getMonthlyFinancialPanel(
+  input: MonthlyFinancialPanelInput,
+): Promise<MonthlyFinancialPanelData> {
+  const parsed = monthlyFinancialPanelInputSchema.parse(input);
+  const { start, end } = getMonthDateRange(parsed.year, parsed.month);
+  const db = getDb();
+
+  const listConditions: SQL[] = [
+    gte(schema.charges.referenceDate, start),
+    lte(schema.charges.referenceDate, end),
+  ];
+  if (parsed.status !== "all") {
+    listConditions.push(eq(schema.charges.status, parsed.status));
+  }
+  if (parsed.patientId) {
+    listConditions.push(eq(schema.charges.patientId, parsed.patientId));
+  }
+
+  const [receivedAgg, expectedAgg, openAllAgg, chargeRows] = await Promise.all([
+    db
+      .select({
+        totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(schema.charges)
+      .where(
+        and(
+          eq(schema.charges.status, "paga"),
+          gte(schema.charges.paidAt, start),
+          lte(schema.charges.paidAt, end),
+        ),
+      ),
+    db
+      .select({
+        totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(schema.charges)
+      .where(
+        and(
+          eq(schema.charges.status, "pendente"),
+          gte(schema.charges.referenceDate, start),
+          lte(schema.charges.referenceDate, end),
+        ),
+      ),
+    db
+      .select({
+        totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(schema.charges)
+      .where(eq(schema.charges.status, "pendente")),
+    db
+      .select({
+        charge: schema.charges,
+        patientName: schema.patients.name,
+        patientStatus: schema.patients.status,
+      })
+      .from(schema.charges)
+      .innerJoin(
+        schema.patients,
+        eq(schema.charges.patientId, schema.patients.id),
+      )
+      .where(and(...listConditions))
+      .orderBy(
+        desc(schema.charges.referenceDate),
+        desc(schema.charges.createdAt),
+        asc(schema.charges.id),
+      ),
+  ]);
+
+  return {
+    year: parsed.year,
+    month: parsed.month,
+    receivedInMonthCents: receivedAgg[0]?.totalCents ?? 0,
+    receivedInMonthCount: receivedAgg[0]?.count ?? 0,
+    expectedInMonthCents: expectedAgg[0]?.totalCents ?? 0,
+    expectedInMonthCount: expectedAgg[0]?.count ?? 0,
+    totalOpenAllTimeCents: openAllAgg[0]?.totalCents ?? 0,
+    totalOpenAllTimeCount: openAllAgg[0]?.count ?? 0,
+    charges: chargeRows.map(({ charge, patientName, patientStatus }) => ({
+      ...mapChargeRow(charge),
+      patientName,
+      patientStatus: patientStatus === "inativo" ? "inativo" : "ativo",
+    })),
+  };
+}
+
+const CSV_BOM = "\uFEFF";
+const CSV_DELIMITER = ";";
+const CSV_HEADERS = [
+  "Data de referência",
+  "Paciente",
+  "Origem",
+  "Descrição",
+  "Valor (BRL)",
+  "Status",
+  "Data de pagamento",
+] as const;
+
+function escapeCsvCell(value: string): string {
+  if (
+    value.includes(CSV_DELIMITER) ||
+    value.includes('"') ||
+    value.includes("\n") ||
+    value.includes("\r")
+  ) {
+    return `"${value.replaceAll('"', '""')}"`;
+  }
+  return value;
+}
+
+function formatCentsToCsvBrl(cents: number): string {
+  const safeCents = Number.isFinite(cents) ? Math.max(0, Math.round(cents)) : 0;
+  const reais = Math.floor(safeCents / 100);
+  const remainder = safeCents % 100;
+  return `${reais},${String(remainder).padStart(2, "0")}`;
+}
+
+function formatOriginLabel(origin: ChargeOrigin): string {
+  return origin === "pacote" ? "Pacote" : "Consulta avulsa";
+}
+
+function formatChargeStatusLabel(status: ChargeStatus): string {
+  if (status === "paga") return "Paga";
+  if (status === "cancelada") return "Cancelada";
+  return "Pendente";
+}
+
+export async function exportChargesCsv(
+  input: ExportChargesCsvInput,
+): Promise<ExportChargesCsvResult> {
+  const parsed = exportChargesCsvSchema.parse(input);
+  const db = getDb();
+
+  const conditions: SQL[] = [];
+  let filename = "cobrancas-completo.csv";
+
+  if (parsed.scope === "month" && parsed.year !== undefined && parsed.month !== undefined) {
+    const { start, end } = getMonthDateRange(parsed.year, parsed.month);
+    conditions.push(gte(schema.charges.referenceDate, start));
+    conditions.push(lte(schema.charges.referenceDate, end));
+    filename = `cobrancas-${parsed.year}-${String(parsed.month).padStart(2, "0")}.csv`;
+  } else if (parsed.scope === "year" && parsed.year !== undefined) {
+    const { start, end } = getYearDateRange(parsed.year);
+    conditions.push(gte(schema.charges.referenceDate, start));
+    conditions.push(lte(schema.charges.referenceDate, end));
+    filename = `cobrancas-${parsed.year}.csv`;
+  }
+
+  if (parsed.status !== "all") {
+    conditions.push(eq(schema.charges.status, parsed.status));
+  }
+  if (parsed.patientId) {
+    conditions.push(eq(schema.charges.patientId, parsed.patientId));
+  }
+
+  const rows = await db
+    .select({
+      charge: schema.charges,
+      patientName: schema.patients.name,
+    })
+    .from(schema.charges)
+    .innerJoin(
+      schema.patients,
+      eq(schema.charges.patientId, schema.patients.id),
+    )
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(
+      asc(schema.charges.referenceDate),
+      asc(schema.charges.createdAt),
+      asc(schema.charges.id),
+    );
+
+  const lines: string[] = [CSV_HEADERS.join(CSV_DELIMITER)];
+
+  for (const { charge, patientName } of rows) {
+    const mapped = mapChargeRow(charge);
+    const cells = [
+      formatIsoDatePtBr(mapped.referenceDate),
+      patientName,
+      formatOriginLabel(mapped.origin),
+      mapped.description,
+      formatCentsToCsvBrl(mapped.amountCents),
+      formatChargeStatusLabel(mapped.status),
+      mapped.paidAt ? formatIsoDatePtBr(mapped.paidAt) : "",
+    ];
+    lines.push(cells.map(escapeCsvCell).join(CSV_DELIMITER));
+  }
+
+  return {
+    csv: `${CSV_BOM}${lines.join("\r\n")}`,
+    filename,
+    rowCount: rows.length,
+  };
 }

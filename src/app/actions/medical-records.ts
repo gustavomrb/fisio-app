@@ -41,6 +41,7 @@ function formatError(error: unknown, fallback: string): string {
 }
 
 function revalidateClinicalPaths(patientId: string) {
+  revalidatePath("/", "layout");
   revalidatePath(`/pacientes/${patientId}`);
   revalidatePath("/agenda");
 }

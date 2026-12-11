@@ -1,6 +1,7 @@
 export const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const TIME_24H_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const NEW_CONSULTATION_EVENT = "fisio:new-consultation";
+export const NEW_PACKAGE_EVENT = "fisio:new-package";
 
 export type ScheduleShift = "manha" | "tarde" | "noite";
 
