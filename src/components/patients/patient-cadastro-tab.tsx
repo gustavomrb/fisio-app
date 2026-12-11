@@ -20,11 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  isBrowserOffline,
-  OFFLINE_MUTATION_ERROR_MESSAGE,
-  runOnlineMutation,
-} from "@/lib/offline-mutation";
+import { useOnlineActionState } from "@/hooks/use-online-action-state";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import type { Patient } from "@/services/patients";
 
 interface PatientCadastroTabProps {
@@ -34,29 +31,20 @@ interface PatientCadastroTabProps {
 const INITIAL_STATE: PatientActionState = { status: "idle" };
 
 export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
-  const [offlineError, setOfflineError] = React.useState<string | null>(null);
-  const boundUpdateAction = React.useMemo(
-    () => async (prev: PatientActionState, formData: FormData) =>
-      runOnlineMutation(() => updatePatientAction(patient.id, prev, formData)),
+  const boundUpdateAction = React.useCallback(
+    (prev: PatientActionState, formData: FormData) =>
+      updatePatientAction(patient.id, prev, formData),
     [patient.id],
   );
-  const [state, formAction, isSaving] = React.useActionState(
-    boundUpdateAction,
-    INITIAL_STATE,
-  );
+  const {
+    state,
+    handleSubmit,
+    isPending: isSaving,
+  } = useOnlineActionState(boundUpdateAction, INITIAL_STATE);
 
   const [confirmingInactivate, setConfirmingInactivate] = React.useState(false);
   const [statusError, setStatusError] = React.useState<string | null>(null);
   const [isTogglingStatus, startStatusTransition] = React.useTransition();
-
-  function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
-    if (isBrowserOffline()) {
-      event.preventDefault();
-      setOfflineError(OFFLINE_MUTATION_ERROR_MESSAGE);
-      return;
-    }
-    setOfflineError(null);
-  }
 
   function handleInactivate() {
     setStatusError(null);
@@ -99,7 +87,7 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={formAction} onSubmit={handleFormSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="patient-name">Nome completo</Label>
               <Input
@@ -141,14 +129,7 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
               />
             </div>
 
-            {offlineError ? (
-              <div
-                role="alert"
-                className="rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
-              >
-                {offlineError}
-              </div>
-            ) : state.status !== "idle" && state.message ? (
+            {state.status !== "idle" && state.message ? (
               <div
                 role={state.status === "error" ? "alert" : "status"}
                 className={

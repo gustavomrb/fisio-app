@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
-import { clearAllClinicalDrafts } from "@/lib/clinical-drafts";
 import {
   isBrowserOffline,
   OFFLINE_MUTATION_ERROR_MESSAGE,
@@ -24,10 +23,6 @@ export function LoginForm({ callbackUrl }: LoginFormProps) {
   const [showPassword, setShowPassword] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isPending, setIsPending] = React.useState(false);
-
-  React.useEffect(() => {
-    clearAllClinicalDrafts();
-  }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

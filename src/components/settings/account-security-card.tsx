@@ -25,11 +25,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { useOnlineActionState } from "@/hooks/use-online-action-state";
 import { clearAllClinicalDrafts } from "@/lib/clinical-drafts";
 import {
   isBrowserOffline,
   OFFLINE_MUTATION_ERROR_MESSAGE,
-  runOnlineMutation,
 } from "@/lib/offline-mutation";
 
 interface AccountSecurityCardProps {
@@ -39,21 +39,21 @@ interface AccountSecurityCardProps {
 const initialState: ChangePasswordState = { status: "idle" };
 
 export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
-  const [offlineError, setOfflineError] = React.useState<string | null>(null);
-  const [state, formAction, isPending] = React.useActionState(
-    async (prev: ChangePasswordState, formData: FormData) =>
-      runOnlineMutation(() => changePasswordAction(prev, formData)),
+  const { state, handleSubmit, isPending } = useOnlineActionState(
+    changePasswordAction,
     initialState,
   );
+  const [logoutError, setLogoutError] = React.useState<string | null>(null);
   const formRef = React.useRef<HTMLFormElement>(null);
 
-  function handlePasswordSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleLogoutSubmit(event: React.FormEvent<HTMLFormElement>) {
     if (isBrowserOffline()) {
       event.preventDefault();
-      setOfflineError(OFFLINE_MUTATION_ERROR_MESSAGE);
+      setLogoutError(OFFLINE_MUTATION_ERROR_MESSAGE);
       return;
     }
-    setOfflineError(null);
+    setLogoutError(null);
+    clearAllClinicalDrafts();
   }
 
   React.useEffect(() => {
@@ -82,8 +82,7 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
       <CardContent className="space-y-6">
         <form
           ref={formRef}
-          action={formAction}
-          onSubmit={handlePasswordSubmit}
+          onSubmit={handleSubmit}
           className="space-y-4 max-w-md"
         >
           <h3 className="text-sm font-medium">Alterar senha</h3>
@@ -128,15 +127,7 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
             </div>
           </div>
 
-          {offlineError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{offlineError}</span>
-            </div>
-          ) : state.status === "error" && state.message ? (
+          {state.status === "error" && state.message ? (
             <div
               role="alert"
               className="flex items-start gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
@@ -172,10 +163,20 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
             </p>
           </div>
 
+          {logoutError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{logoutError}</span>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-3">
             <form
               action={signOutCurrentDeviceAction}
-              onSubmit={() => clearAllClinicalDrafts()}
+              onSubmit={handleLogoutSubmit}
             >
               <Button type="submit" variant="outline">
                 <LogOut className="h-4 w-4" />
@@ -185,7 +186,7 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
 
             <form
               action={signOutAllDevicesAction}
-              onSubmit={() => clearAllClinicalDrafts()}
+              onSubmit={handleLogoutSubmit}
             >
               <Button type="submit" variant="destructive">
                 <ShieldAlert className="h-4 w-4" />

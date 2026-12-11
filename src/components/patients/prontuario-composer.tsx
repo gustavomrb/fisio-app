@@ -118,6 +118,49 @@ export function ProntuarioComposer({
     [pendingConsultations],
   );
 
+  function createComposerDraftScope(
+    targetMode: ComposerMode,
+    consultationId: string | null,
+  ): ClinicalDraftScope | null {
+    if (targetMode === "avaliacao") {
+      return {
+        kind: "new",
+        mode: "avaliacao",
+        patientId,
+        consultationId,
+      };
+    }
+    if (!consultationId) return null;
+    return {
+      kind: "new",
+      mode: "evolucao",
+      patientId,
+      consultationId,
+    };
+  }
+
+  function loadDraftForTarget(
+    targetMode: ComposerMode,
+    consultationId: string | null,
+    fallbackDate?: string,
+  ) {
+    const scope = createComposerDraftScope(targetMode, consultationId);
+    const existing = scope ? loadClinicalDraft(scope) : null;
+    if (existing) {
+      setContent(existing.content);
+      if (targetMode === "avaliacao" && existing.assessmentDate) {
+        setAssessmentDate(existing.assessmentDate);
+      }
+      setDraftStatus("restored");
+    } else {
+      setContent("");
+      if (targetMode === "avaliacao" && fallbackDate) {
+        setAssessmentDate(fallbackDate);
+      }
+      setDraftStatus("idle");
+    }
+  }
+
   React.useImperativeHandle(
     composerRef,
     () => ({
@@ -129,33 +172,7 @@ export function ProntuarioComposer({
         if (target.mode === "avaliacao") {
           setAssessmentDate(targetDate);
         }
-        const scope: ClinicalDraftScope | null =
-          target.mode === "avaliacao"
-            ? {
-                kind: "new",
-                mode: "avaliacao",
-                patientId,
-                consultationId: target.consultationId,
-              }
-            : target.consultationId
-              ? {
-                  kind: "new",
-                  mode: "evolucao",
-                  patientId,
-                  consultationId: target.consultationId,
-                }
-              : null;
-        const existing = scope ? loadClinicalDraft(scope) : null;
-        if (existing) {
-          setContent(existing.content);
-          if (target.mode === "avaliacao" && existing.assessmentDate) {
-            setAssessmentDate(existing.assessmentDate);
-          }
-          setDraftStatus("restored");
-        } else {
-          setContent("");
-          setDraftStatus("idle");
-        }
+        loadDraftForTarget(target.mode, target.consultationId, targetDate);
         setError(null);
         setFeedback(null);
         requestAnimationFrame(() => {
@@ -167,6 +184,7 @@ export function ProntuarioComposer({
         });
       },
     }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [patientId, todayIso],
   );
 
@@ -206,34 +224,25 @@ export function ProntuarioComposer({
     realizedConsultationsWithoutEvolution,
   ]);
 
-  const activeDraftScope: ClinicalDraftScope | null = React.useMemo(() => {
-    if (mode === "avaliacao") {
-      return {
-        kind: "new",
-        mode: "avaliacao",
-        patientId,
-        consultationId: effectiveConsultationId,
-      };
-    }
-    if (!effectiveConsultationId) return null;
-    return {
-      kind: "new",
-      mode: "evolucao",
-      patientId,
-      consultationId: effectiveConsultationId,
-    };
-  }, [mode, patientId, effectiveConsultationId]);
+  const activeDraftScope: ClinicalDraftScope | null = React.useMemo(
+    () => createComposerDraftScope(mode, effectiveConsultationId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, patientId, effectiveConsultationId],
+  );
 
   // Restore any saved localStorage draft for this patient after hydration
   // (e.g. after reload or signal drop).
   React.useEffect(() => {
     if (hydratedDraftRef.current) return;
-    hydratedDraftRef.current = true;
 
     const latest = findLatestPatientComposerDraft(patientId);
-    if (!latest) return;
+    if (!latest) {
+      hydratedDraftRef.current = true;
+      return;
+    }
 
     const frame = requestAnimationFrame(() => {
+      hydratedDraftRef.current = true;
       if (latest.mode === "evolucao") {
         const validConsultation =
           latest.consultationId &&
@@ -274,43 +283,6 @@ export function ProntuarioComposer({
     pendingAssessmentConsultations,
     realizedConsultationsWithoutEvolution,
   ]);
-
-  function loadDraftForTarget(
-    targetMode: ComposerMode,
-    consultationId: string | null,
-    fallbackDate?: string,
-  ) {
-    const scope: ClinicalDraftScope | null =
-      targetMode === "avaliacao"
-        ? {
-            kind: "new",
-            mode: "avaliacao",
-            patientId,
-            consultationId,
-          }
-        : consultationId
-          ? {
-              kind: "new",
-              mode: "evolucao",
-              patientId,
-              consultationId,
-            }
-          : null;
-    const existing = scope ? loadClinicalDraft(scope) : null;
-    if (existing) {
-      setContent(existing.content);
-      if (targetMode === "avaliacao" && existing.assessmentDate) {
-        setAssessmentDate(existing.assessmentDate);
-      }
-      setDraftStatus("restored");
-    } else {
-      setContent("");
-      if (targetMode === "avaliacao" && fallbackDate) {
-        setAssessmentDate(fallbackDate);
-      }
-      setDraftStatus("idle");
-    }
-  }
 
   function handleContentChange(nextValue: string) {
     setContent(nextValue);

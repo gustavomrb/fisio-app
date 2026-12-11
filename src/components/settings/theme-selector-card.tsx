@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { useMounted } from "@/hooks/use-mounted";
 import type { ThemePreference } from "@/lib/clinic-identity";
+import { isBrowserOffline } from "@/lib/offline-mutation";
 import { cn } from "@/lib/utils";
 
 const THEME_OPTIONS = [
@@ -34,8 +35,13 @@ export function ThemeSelectorCard({ initialTheme }: ThemeSelectorCardProps) {
 
   function handleSelect(nextTheme: ThemePreference) {
     setTheme(nextTheme);
+    if (isBrowserOffline()) return;
     startTransition(async () => {
-      await updateThemePreferenceAction(nextTheme);
+      try {
+        await updateThemePreferenceAction(nextTheme);
+      } catch {
+        // Theme is already applied locally; ignore transient network errors.
+      }
     });
   }
 

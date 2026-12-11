@@ -235,7 +235,13 @@ export function AppShell({
 
           <form
             action={signOutCurrentDeviceAction}
-            onSubmit={() => clearAllClinicalDrafts()}
+            onSubmit={(event) => {
+              if (isBrowserOffline()) {
+                event.preventDefault();
+                return;
+              }
+              clearAllClinicalDrafts();
+            }}
           >
             <button
               type="submit"

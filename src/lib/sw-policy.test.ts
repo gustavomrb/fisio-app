@@ -1,96 +1,195 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import {
-  OFFLINE_FALLBACK_PATH,
-  PRECACHE_URLS,
-  shouldServeOfflineFallback,
-} from "@/lib/sw-policy";
+import vm from "node:vm";
+import { describe, expect, it, vi } from "vitest";
 
-describe("Política do Service Worker mínimo (online-only)", () => {
-  it("faz precache exclusivamente da página estática /offline", () => {
-    expect(OFFLINE_FALLBACK_PATH).toBe("/offline");
-    expect(PRECACHE_URLS).toEqual(["/offline"]);
+interface SwTestHarness {
+  listeners: Record<string, ((event: unknown) => void)[]>;
+  cacheStore: Map<string, Map<string, Response>>;
+  fetchMock: ReturnType<typeof vi.fn>;
+  skipWaiting: ReturnType<typeof vi.fn>;
+  claim: ReturnType<typeof vi.fn>;
+}
+
+function loadServiceWorker(): SwTestHarness {
+  const swPath = path.resolve(process.cwd(), "public/sw.js");
+  const source = fs.readFileSync(swPath, "utf8");
+
+  const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  const cacheStore = new Map<string, Map<string, Response>>();
+  const fetchMock = vi.fn();
+  const skipWaiting = vi.fn().mockResolvedValue(undefined);
+  const claim = vi.fn().mockResolvedValue(undefined);
+
+  const caches = {
+    async open(name: string) {
+      let bucket = cacheStore.get(name);
+      if (!bucket) {
+        bucket = new Map();
+        cacheStore.set(name, bucket);
+      }
+      return {
+        async add(req: Request | string) {
+          const url = typeof req === "string" ? req : new URL(req.url).pathname;
+          bucket.set(url, new Response("<html>Offline</html>", { status: 200 }));
+        },
+        async match(url: string) {
+          return bucket.get(url);
+        },
+      };
+    },
+    async keys() {
+      return Array.from(cacheStore.keys());
+    },
+    async delete(name: string) {
+      return cacheStore.delete(name);
+    },
+  };
+
+  const selfObj = {
+    location: { origin: "http://localhost:3000" },
+    skipWaiting,
+    clients: { claim },
+    addEventListener(type: string, cb: (event: unknown) => void) {
+      listeners[type] = listeners[type] ?? [];
+      listeners[type].push(cb);
+    },
+  };
+
+  vm.runInNewContext(source, {
+    self: selfObj,
+    caches,
+    fetch: fetchMock,
+    URL,
+    Request: class MockRequest {
+      url: string;
+      cache?: string;
+      constructor(input: string, init?: { cache?: string }) {
+        this.url = input.startsWith("http")
+          ? input
+          : `http://localhost:3000${input}`;
+        this.cache = init?.cache;
+      }
+    },
+    Response,
   });
 
-  it("permite fallback /offline apenas para navegações GET comuns", () => {
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "navigate",
-        pathname: "/agenda",
-      }),
-    ).toBe(true);
+  return { listeners, cacheStore, fetchMock, skipWaiting, claim };
+}
 
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "navigate",
-        pathname: "/pacientes/123",
-      }),
-    ).toBe(true);
+function createFetchEvent(options: {
+  url: string;
+  method?: string;
+  mode?: string;
+  headers?: Record<string, string>;
+}) {
+  let responsePromise: Promise<Response> | null = null;
+  const headers = new Headers(options.headers);
+  return {
+    request: {
+      url: options.url,
+      method: options.method ?? "GET",
+      mode: options.mode ?? "navigate",
+      headers,
+    },
+    respondWith(promise: Promise<Response>) {
+      responsePromise = promise;
+    },
+    getResponsePromise: () => responsePromise,
+  };
+}
+
+describe("Service Worker mínimo real (public/sw.js, online-only)", () => {
+  it("faz precache exclusivamente de /offline no install e limpa caches antigos no activate", async () => {
+    const sw = loadServiceWorker();
+    sw.cacheStore.set("fisio-offline-v0", new Map());
+
+    const installPromises: Promise<unknown>[] = [];
+    sw.listeners.install[0]({
+      waitUntil: (p: Promise<unknown>) => installPromises.push(p),
+    });
+    await Promise.all(installPromises);
+
+    expect(sw.skipWaiting).toHaveBeenCalledTimes(1);
+    expect(Array.from(sw.cacheStore.get("fisio-offline-v1")?.keys() ?? [])).toEqual([
+      "/offline",
+    ]);
+
+    const activatePromises: Promise<unknown>[] = [];
+    sw.listeners.activate[0]({
+      waitUntil: (p: Promise<unknown>) => activatePromises.push(p),
+    });
+    await Promise.all(activatePromises);
+
+    expect(sw.claim).toHaveBeenCalledTimes(1);
+    expect(sw.cacheStore.has("fisio-offline-v0")).toBe(false);
   });
 
-  it("nunca intercepta mutações POST, chamadas /api, /_next ou payloads RSC", () => {
-    expect(
-      shouldServeOfflineFallback({
-        method: "POST",
-        mode: "navigate",
-        pathname: "/agenda",
-      }),
-    ).toBe(false);
+  it("serve /offline apenas quando uma navegação GET falha por erro de rede, sem cachear respostas", async () => {
+    const sw = loadServiceWorker();
+    const installPromises: Promise<unknown>[] = [];
+    sw.listeners.install[0]({
+      waitUntil: (p: Promise<unknown>) => installPromises.push(p),
+    });
+    await Promise.all(installPromises);
 
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "cors",
-        pathname: "/agenda",
-      }),
-    ).toBe(false);
+    // Online navigation succeeds via network without caching
+    sw.fetchMock.mockResolvedValueOnce(
+      new Response("<html>Agenda</html>", { status: 200 }),
+    );
+    const onlineEvent = createFetchEvent({
+      url: "http://localhost:3000/agenda",
+    });
+    sw.listeners.fetch[0](onlineEvent);
+    const onlineResponse = await onlineEvent.getResponsePromise();
+    expect(await onlineResponse?.text()).toBe("<html>Agenda</html>");
+    expect(Array.from(sw.cacheStore.get("fisio-offline-v1")?.keys() ?? [])).toEqual([
+      "/offline",
+    ]);
 
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "navigate",
-        pathname: "/api/financeiro/export",
-      }),
-    ).toBe(false);
-
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "navigate",
-        pathname: "/_next/static/chunk.js",
-      }),
-    ).toBe(false);
-
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "navigate",
-        pathname: "/agenda",
-        hasRscHeader: true,
-      }),
-    ).toBe(false);
-
-    expect(
-      shouldServeOfflineFallback({
-        method: "GET",
-        mode: "navigate",
-        pathname: "/agenda",
-        search: "?_rsc=abc123",
-      }),
-    ).toBe(false);
+    // Offline navigation falls back to cached /offline
+    sw.fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const offlineEvent = createFetchEvent({
+      url: "http://localhost:3000/pacientes/123",
+    });
+    sw.listeners.fetch[0](offlineEvent);
+    const offlineResponse = await offlineEvent.getResponsePromise();
+    expect(await offlineResponse?.text()).toBe("<html>Offline</html>");
   });
 
-  it("mantém public/sw.js em modo network-only sem cache de respostas privadas ou RSC", () => {
-    const swPath = path.resolve(process.cwd(), "public/sw.js");
-    const source = fs.readFileSync(swPath, "utf8");
+  it("nunca intercepta POST/Server Actions, chamadas /api, /_next, payloads RSC ou requests não-navegação", () => {
+    const sw = loadServiceWorker();
 
-    expect(source).toContain('"/offline"');
-    expect(source).toContain('request.mode !== "navigate"');
-    expect(source).toContain('request.method !== "GET"');
-    expect(source).toContain('request.headers.has("RSC")');
-    expect(source).not.toContain("cache.put(");
+    const ignoredCases = [
+      { url: "http://localhost:3000/agenda", method: "POST", mode: "navigate" },
+      { url: "http://localhost:3000/agenda", method: "GET", mode: "cors" },
+      {
+        url: "http://localhost:3000/api/financeiro/export",
+        method: "GET",
+        mode: "navigate",
+      },
+      {
+        url: "http://localhost:3000/_next/static/app.js",
+        method: "GET",
+        mode: "navigate",
+      },
+      {
+        url: "http://localhost:3000/agenda",
+        method: "GET",
+        mode: "navigate",
+        headers: { RSC: "1" },
+      },
+      {
+        url: "http://localhost:3000/agenda?_rsc=xyz",
+        method: "GET",
+        mode: "navigate",
+      },
+    ];
+
+    for (const tc of ignoredCases) {
+      const event = createFetchEvent(tc);
+      sw.listeners.fetch[0](event);
+      expect(event.getResponsePromise()).toBeNull();
+    }
   });
 });
