@@ -61,7 +61,13 @@ const priceCentsSchema = z
   .number()
   .int("O valor deve ser um número inteiro em centavos.")
   .min(0, "O valor não pode ser negativo.")
-  .max(10_000_000, "Valor acima do limite permitido.");
+  .max(100_000_000, "Valor acima do limite permitido.");
+
+const defaultPackageConsultationsSchema = z
+  .number()
+  .int("A quantidade padrão de Consultas do Pacote deve ser um número inteiro.")
+  .min(1, "O Pacote padrão deve ter ao menos 1 Consulta.")
+  .max(200, "O Pacote padrão pode ter no máximo 200 Consultas.");
 
 export const updateClinicSettingsSchema = z
   .object({
@@ -80,6 +86,8 @@ export const updateClinicSettingsSchema = z
     evaluationHomePriceCents: priceCentsSchema,
     followUpClinicPriceCents: priceCentsSchema,
     followUpHomePriceCents: priceCentsSchema,
+    defaultPackageConsultations: defaultPackageConsultationsSchema.optional(),
+    defaultPackagePriceCents: priceCentsSchema.optional(),
     scheduleStartHour: z
       .number()
       .int()
@@ -114,6 +122,8 @@ export interface ClinicSettings {
   evaluationHomePriceCents: number;
   followUpClinicPriceCents: number;
   followUpHomePriceCents: number;
+  defaultPackageConsultations: number;
+  defaultPackagePriceCents: number;
   scheduleStartHour: number;
   scheduleEndHour: number;
   themePreference: ThemePreference;
@@ -182,6 +192,12 @@ export async function updateClinicSettings(
       evaluationHomePriceCents: parsed.evaluationHomePriceCents,
       followUpClinicPriceCents: parsed.followUpClinicPriceCents,
       followUpHomePriceCents: parsed.followUpHomePriceCents,
+      ...(parsed.defaultPackageConsultations !== undefined
+        ? { defaultPackageConsultations: parsed.defaultPackageConsultations }
+        : {}),
+      ...(parsed.defaultPackagePriceCents !== undefined
+        ? { defaultPackagePriceCents: parsed.defaultPackagePriceCents }
+        : {}),
       scheduleStartHour: parsed.scheduleStartHour,
       scheduleEndHour: parsed.scheduleEndHour,
       ...(parsed.themePreference !== undefined

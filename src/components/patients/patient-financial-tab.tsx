@@ -38,6 +38,10 @@ import type {
 interface PatientFinancialTabProps {
   overview: PatientFinancialOverview;
   todayIso: string;
+  packageDefaults: {
+    totalConsultations: number;
+    totalPriceCents: number;
+  };
 }
 
 const PACKAGE_STATUS_LABELS: Record<PackageStatus, string> = {
@@ -55,13 +59,23 @@ const CHARGE_STATUS_LABELS: Record<ChargeStatus, string> = {
 export function PatientFinancialTab({
   overview,
   todayIso,
+  packageDefaults,
 }: PatientFinancialTabProps) {
   const router = useRouter();
 
+  const initialPackagePriceInput =
+    packageDefaults.totalPriceCents > 0
+      ? formatCentsToBrlInput(packageDefaults.totalPriceCents)
+      : "";
+
   // New Package form
   const [showNewPackage, setShowNewPackage] = React.useState(false);
-  const [totalConsultations, setTotalConsultations] = React.useState("10");
-  const [totalPriceInput, setTotalPriceInput] = React.useState("");
+  const [totalConsultations, setTotalConsultations] = React.useState(() =>
+    String(packageDefaults.totalConsultations),
+  );
+  const [totalPriceInput, setTotalPriceInput] = React.useState(
+    () => initialPackagePriceInput,
+  );
   const [referenceDate, setReferenceDate] = React.useState(todayIso);
   const [creatingPackage, setCreatingPackage] = React.useState(false);
 
@@ -115,8 +129,8 @@ export function PatientFinancialTab({
         return;
       }
       setShowNewPackage(false);
-      setTotalConsultations("10");
-      setTotalPriceInput("");
+      setTotalConsultations(String(packageDefaults.totalConsultations));
+      setTotalPriceInput(initialPackagePriceInput);
       setReferenceDate(todayIso);
       setFeedback(result.message);
       router.refresh();

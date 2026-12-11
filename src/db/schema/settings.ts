@@ -27,6 +27,12 @@ export const clinicSettings = pgTable("clinic_settings", {
   followUpHomePriceCents: integer("follow_up_home_price_cents")
     .notNull()
     .default(0),
+  defaultPackageConsultations: integer("default_package_consultations")
+    .notNull()
+    .default(10),
+  defaultPackagePriceCents: integer("default_package_price_cents")
+    .notNull()
+    .default(0),
   scheduleStartHour: integer("schedule_start_hour").notNull().default(7),
   scheduleEndHour: integer("schedule_end_hour").notNull().default(21),
   themePreference: text("theme_preference").notNull().default("system"),

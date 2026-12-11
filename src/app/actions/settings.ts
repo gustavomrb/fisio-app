@@ -42,17 +42,21 @@ export async function updateClinicSettingsAction(
   const followUpHomeCents = parseBrlInputToCents(
     String(formData.get("followUpHomePrice") ?? "0"),
   );
+  const defaultPackagePriceCents = parseBrlInputToCents(
+    String(formData.get("defaultPackagePrice") ?? "0"),
+  );
 
   if (
     evalClinicCents === null ||
     evalHomeCents === null ||
     followUpClinicCents === null ||
-    followUpHomeCents === null
+    followUpHomeCents === null ||
+    defaultPackagePriceCents === null
   ) {
     return {
       status: "error",
       message:
-        "Informe valores válidos em reais (ex.: 150,00) para as Consultas avulsas.",
+        "Informe valores válidos em reais (ex.: 150,00) para as Consultas avulsas e Pacote padrão.",
     };
   }
 
@@ -73,12 +77,17 @@ export async function updateClinicSettingsAction(
       evaluationHomePriceCents: evalHomeCents,
       followUpClinicPriceCents: followUpClinicCents,
       followUpHomePriceCents: followUpHomeCents,
+      defaultPackageConsultations: parseIntegerField(
+        formData.get("defaultPackageConsultations"),
+      ),
+      defaultPackagePriceCents,
       scheduleStartHour: parseIntegerField(formData.get("scheduleStartHour")),
       scheduleEndHour: parseIntegerField(formData.get("scheduleEndHour")),
     });
 
     revalidatePath("/", "layout");
     revalidatePath("/configuracoes");
+    revalidatePath("/pacientes");
 
     return {
       status: "success",

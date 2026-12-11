@@ -30,6 +30,8 @@ describe("Serviço de Configurações do Consultório (singleton)", () => {
     expect(first.evaluationHomePriceCents).toBe(0);
     expect(first.followUpClinicPriceCents).toBe(0);
     expect(first.followUpHomePriceCents).toBe(0);
+    expect(first.defaultPackageConsultations).toBe(10);
+    expect(first.defaultPackagePriceCents).toBe(0);
     expect(first.scheduleStartHour).toBe(7);
     expect(first.scheduleEndHour).toBe(21);
     expect(first.themePreference).toBe("system");
@@ -52,6 +54,8 @@ describe("Serviço de Configurações do Consultório (singleton)", () => {
       evaluationHomePriceCents: 28000,
       followUpClinicPriceCents: 15000,
       followUpHomePriceCents: 19000,
+      defaultPackageConsultations: 8,
+      defaultPackagePriceCents: 112000,
       scheduleStartHour: 8,
       scheduleEndHour: 20,
       themePreference: "dark",
@@ -68,6 +72,8 @@ describe("Serviço de Configurações do Consultório (singleton)", () => {
 
     const reloaded = await getClinicSettings();
     expect(reloaded.clinicName).toBe("Estúdio Movimento");
+    expect(reloaded.defaultPackageConsultations).toBe(8);
+    expect(reloaded.defaultPackagePriceCents).toBe(112000);
     expect(getDefaultDurationMinutes(reloaded, "avaliacao")).toBe(75);
     expect(getDefaultDurationMinutes(reloaded, "acompanhamento")).toBe(45);
     expect(getDefaultPriceCents(reloaded, "avaliacao", "consultorio")).toBe(
@@ -127,6 +133,23 @@ describe("Serviço de Configurações do Consultório (singleton)", () => {
         themePreference: "system",
       }),
     ).rejects.toThrow(/negativo/i);
+
+    await expect(
+      updateClinicSettings({
+        clinicName: "Estúdio Movimento",
+        evaluationDurationMinutes: 60,
+        followUpDurationMinutes: 50,
+        evaluationClinicPriceCents: 0,
+        evaluationHomePriceCents: 0,
+        followUpClinicPriceCents: 0,
+        followUpHomePriceCents: 0,
+        defaultPackageConsultations: 0,
+        defaultPackagePriceCents: 0,
+        scheduleStartHour: 7,
+        scheduleEndHour: 21,
+        themePreference: "system",
+      }),
+    ).rejects.toThrow(/Pacote padrão/i);
 
     await expect(
       updateClinicSettings({

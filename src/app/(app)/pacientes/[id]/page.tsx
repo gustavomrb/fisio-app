@@ -278,6 +278,10 @@ export default async function PatientDetailPage({
         <PatientFinancialTab
           overview={financialOverview}
           todayIso={todayIso}
+          packageDefaults={{
+            totalConsultations: clinicSettings.defaultPackageConsultations,
+            totalPriceCents: clinicSettings.defaultPackagePriceCents,
+          }}
         />
       ) : null}
     </div>

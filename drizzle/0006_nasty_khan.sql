@@ -1,0 +1,2 @@
+ALTER TABLE "clinic_settings" ADD COLUMN "default_package_consultations" integer DEFAULT 10 NOT NULL;--> statement-breakpoint
+ALTER TABLE "clinic_settings" ADD COLUMN "default_package_price_cents" integer DEFAULT 0 NOT NULL;

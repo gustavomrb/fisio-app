@@ -1,7 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Building2, Clock, ImagePlus, Trash2, Wallet } from "lucide-react";
+import {
+  Building2,
+  Clock,
+  ImagePlus,
+  Package,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import {
   updateClinicSettingsAction,
   type SettingsActionState,
@@ -416,6 +423,63 @@ export function ClinicSettingsForm({
                   className="pl-9 font-mono-tabular"
                   defaultValue={formatCentsToBrlInput(
                     initialSettings.followUpHomePriceCents,
+                  )}
+                />
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Padrões de Pacote */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Package
+              className="h-4 w-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <span>Padrões de Pacote</span>
+          </CardTitle>
+          <CardDescription>
+            Quantidade de Consultas e valor total pré-preenchidos ao contratar
+            um novo Pacote para um Paciente (livremente editáveis em cada
+            contratação).
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="defaultPackageConsultations">
+                Número padrão de Consultas
+              </Label>
+              <Input
+                id="defaultPackageConsultations"
+                name="defaultPackageConsultations"
+                type="number"
+                min={1}
+                max={200}
+                required
+                className="font-mono-tabular"
+                defaultValue={initialSettings.defaultPackageConsultations}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="defaultPackagePrice">
+                Valor padrão do Pacote (R$)
+              </Label>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                  R$
+                </span>
+                <Input
+                  id="defaultPackagePrice"
+                  name="defaultPackagePrice"
+                  inputMode="decimal"
+                  className="pl-9 font-mono-tabular"
+                  defaultValue={formatCentsToBrlInput(
+                    initialSettings.defaultPackagePriceCents,
                   )}
                 />
               </div>
