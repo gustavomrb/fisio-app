@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Building2, Home, Plus } from "lucide-react";
+import { Building2, Home, Plus, Repeat } from "lucide-react";
 import {
   formatDayPartsPtBr,
   getShiftForTime,
@@ -141,14 +141,22 @@ export function AgendaWeekView({
                           >
                             <div className="flex items-center justify-between gap-1 font-mono-tabular font-semibold">
                               <span>{c.startTime}</span>
-                              {isDom ? (
-                                <Home className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              ) : (
-                                <Building2
-                                  className="h-3 w-3 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              )}
+                              <span className="inline-flex items-center gap-1">
+                                {c.recurrenceId ? (
+                                  <Repeat
+                                    className="h-2.5 w-2.5 shrink-0 opacity-80"
+                                    aria-hidden="true"
+                                  />
+                                ) : null}
+                                {isDom ? (
+                                  <Home className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <Building2
+                                    className="h-3 w-3 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
                             </div>
                             <div className="truncate font-medium text-foreground">
                               {c.patientName}

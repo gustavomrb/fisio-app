@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Building2, Home, X } from "lucide-react";
+import { AlertTriangle, Building2, Home, Repeat, X } from "lucide-react";
 import {
   createConsultationAction,
+  createWeeklyRecurrenceAction,
+  previewWeeklyRecurrenceAction,
   rescheduleConsultationAction,
   updateConsultationAction,
 } from "@/app/actions/consultations";
@@ -16,16 +18,29 @@ import type {
   ConsultationModality,
   ConsultationType,
 } from "@/lib/clinic-identity";
-import { formatIsoDatePtBr } from "@/lib/schedule";
+import {
+  addDays,
+  formatIsoDatePtBr,
+  getWeekdayIndexMondayFirst,
+} from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
   Consultation,
   ConsultationConflictItem,
 } from "@/services/consultations";
+import type {
+  RecurrenceEndType,
+  RecurrencePreviewResult,
+  RecurrenceScope,
+} from "@/services/recurrences";
 import {
   CONSULTATION_STATUS_LABELS,
   CONSULTATION_TYPE_LABELS,
 } from "./consultation-badges";
+import {
+  RecurrenceScheduleFields,
+  type WeekdayRuleDraft,
+} from "./recurrence-schedule-fields";
 
 export interface AgendaPatientOption {
   id: string;
@@ -101,10 +116,17 @@ function ConsultationFormModalInner({
 }: Omit<ConsultationFormModalProps, "modalState"> & {
   modalState: Extract<ConsultationModalState, { open: true }>;
 }) {
+  const isCreate = modalState.mode === "create";
   const isReschedule = modalState.mode === "reschedule";
   const isEdit = modalState.mode === "edit";
   const editingConsultation =
     modalState.mode !== "create" ? modalState.consultation : null;
+  const isRecurringEdit = Boolean(editingConsultation?.recurrenceId);
+
+  const [createKind, setCreateKind] = React.useState<"single" | "recurrence">(
+    "single",
+  );
+  const [editScope, setEditScope] = React.useState<RecurrenceScope>("single");
 
   const [patientId, setPatientId] = React.useState(() =>
     modalState.mode === "create"
@@ -147,6 +169,35 @@ function ConsultationFormModalInner({
       : (modalState.consultation.addressOverride ?? ""),
   );
 
+  // Recurrence state (only used when isCreate && createKind === "recurrence")
+  const [recurrenceEndType, setRecurrenceEndType] =
+    React.useState<RecurrenceEndType>("count");
+  const [occurrenceCount, setOccurrenceCount] = React.useState("8");
+  const [recurrenceEndDate, setRecurrenceEndDate] = React.useState(() =>
+    modalState.mode === "create"
+      ? addDays(modalState.initialDate, 28)
+      : addDays(modalState.consultation.scheduledDate, 28),
+  );
+  const [weekdayRules, setWeekdayRules] = React.useState<WeekdayRuleDraft[]>(
+    () => [
+      {
+        weekday: getWeekdayIndexMondayFirst(
+          modalState.mode === "create"
+            ? modalState.initialDate
+            : modalState.consultation.scheduledDate,
+        ),
+        startTime:
+          modalState.mode === "create"
+            ? modalState.initialStartTime
+            : modalState.consultation.startTime,
+        durationMinutes: String(clinicDefaults.followUpDurationMinutes),
+      },
+    ],
+  );
+  const [recurrencePreview, setRecurrencePreview] =
+    React.useState<RecurrencePreviewResult | null>(null);
+  const [loadingPreview, setLoadingPreview] = React.useState(false);
+
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [conflicts, setConflicts] = React.useState<ConsultationConflictItem[]>(
@@ -166,19 +217,197 @@ function ConsultationFormModalInner({
   );
   const selectedPatient = selectablePatients.find((p) => p.id === patientId);
 
+  function invalidateRecurrencePreview() {
+    setRecurrencePreview(null);
+    setConflicts([]);
+    setErrorMessage(null);
+  }
+
   function handleTypeChange(nextType: ConsultationType) {
     setType(nextType);
-    if (!durationTouched && modalState.open && modalState.mode === "create") {
-      const nextDuration =
-        nextType === "avaliacao"
-          ? clinicDefaults.evaluationDurationMinutes
-          : clinicDefaults.followUpDurationMinutes;
+    const nextDuration =
+      nextType === "avaliacao"
+        ? clinicDefaults.evaluationDurationMinutes
+        : clinicDefaults.followUpDurationMinutes;
+    if (!durationTouched && isCreate) {
       setDurationMinutes(String(nextDuration));
+      setWeekdayRules((prev) =>
+        prev.map((rule) => ({
+          ...rule,
+          durationMinutes: String(nextDuration),
+        })),
+      );
     }
-    setConflicts([]);
+    invalidateRecurrencePreview();
+  }
+
+  function handleToggleWeekday(weekday: number) {
+    setWeekdayRules((prev) => {
+      const exists = prev.some((r) => r.weekday === weekday);
+      if (exists) {
+        return prev.filter((r) => r.weekday !== weekday);
+      }
+      const fallbackStart = prev[0]?.startTime ?? startTime;
+      const fallbackDuration = prev[0]?.durationMinutes ?? durationMinutes;
+      return [
+        ...prev,
+        {
+          weekday,
+          startTime: fallbackStart,
+          durationMinutes: fallbackDuration,
+        },
+      ].sort((a, b) => a.weekday - b.weekday);
+    });
+    invalidateRecurrencePreview();
+  }
+
+  function handleUpdateRule(
+    weekday: number,
+    patch: { startTime?: string; durationMinutes?: string },
+  ) {
+    setWeekdayRules((prev) =>
+      prev.map((rule) =>
+        rule.weekday === weekday ? { ...rule, ...patch } : rule,
+      ),
+    );
+    if (patch.durationMinutes !== undefined) {
+      setDurationTouched(true);
+    }
+    invalidateRecurrencePreview();
+  }
+
+  function buildRecurrencePayload() {
+    if (!patientId) {
+      setErrorMessage("Selecione um Paciente.");
+      return null;
+    }
+    if (weekdayRules.length === 0) {
+      setErrorMessage("Selecione ao menos um dia da semana.");
+      return null;
+    }
+
+    const parsedRules: {
+      weekday: number;
+      startTime: string;
+      durationMinutes: number;
+    }[] = [];
+    for (const rule of weekdayRules) {
+      const parsedDur = Number(rule.durationMinutes);
+      if (!Number.isInteger(parsedDur) || parsedDur < 5 || parsedDur > 480) {
+        setErrorMessage(
+          "Informe uma duração válida (entre 5 e 480 minutos) para cada dia selecionado.",
+        );
+        return null;
+      }
+      parsedRules.push({
+        weekday: rule.weekday,
+        startTime: rule.startTime,
+        durationMinutes: parsedDur,
+      });
+    }
+
+    if (recurrenceEndType === "count") {
+      const parsedCount = Number(occurrenceCount);
+      if (
+        !Number.isInteger(parsedCount) ||
+        parsedCount < 1 ||
+        parsedCount > 120
+      ) {
+        setErrorMessage(
+          "Informe uma quantidade válida de Consultas (entre 1 e 120).",
+        );
+        return null;
+      }
+      return {
+        patientId,
+        type,
+        modality,
+        addressOverride: modality === "domicilio" ? addressOverride : null,
+        startDate: scheduledDate,
+        endType: "count" as const,
+        occurrenceCount: parsedCount,
+        weekdayRules: parsedRules,
+      };
+    }
+
+    return {
+      patientId,
+      type,
+      modality,
+      addressOverride: modality === "domicilio" ? addressOverride : null,
+      startDate: scheduledDate,
+      endType: "until" as const,
+      endDate: recurrenceEndDate,
+      weekdayRules: parsedRules,
+    };
+  }
+
+  async function requestRecurrencePreview() {
+    setErrorMessage(null);
+    const payload = buildRecurrencePayload();
+    if (!payload) return;
+
+    setLoadingPreview(true);
+    try {
+      const result = await previewWeeklyRecurrenceAction(payload);
+      if (result.status === "success") {
+        setRecurrencePreview(result.preview);
+        if (result.preview.totalOccurrences === 0) {
+          setErrorMessage(
+            "Nenhuma Consulta é gerada no período informado para os dias selecionados.",
+          );
+        }
+      } else {
+        setRecurrencePreview(null);
+        setErrorMessage(result.message);
+      }
+    } finally {
+      setLoadingPreview(false);
+    }
+  }
+
+  async function submitRecurrence(allowConflict: boolean) {
+    setErrorMessage(null);
+    const payload = buildRecurrencePayload();
+    if (!payload) return;
+
+    setSubmitting(true);
+    try {
+      const result = await createWeeklyRecurrenceAction({
+        ...payload,
+        allowConflict,
+      });
+      if (result.status === "success") {
+        const first = result.consultations[0];
+        if (first) {
+          onSuccess(first);
+        }
+        onClose();
+      } else if (result.status === "conflict") {
+        setErrorMessage(result.message);
+        // Refresh preview so user sees the latest conflicts inline
+        const refreshed = await previewWeeklyRecurrenceAction(payload);
+        if (refreshed.status === "success") {
+          setRecurrencePreview(refreshed.preview);
+        }
+      } else {
+        setErrorMessage(result.message);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function submitForm(allowConflict: boolean) {
+    if (isCreate && createKind === "recurrence") {
+      if (!recurrencePreview) {
+        await requestRecurrencePreview();
+        return;
+      }
+      await submitRecurrence(allowConflict);
+      return;
+    }
+
     setSubmitting(true);
     setErrorMessage(null);
 
@@ -210,6 +439,7 @@ function ConsultationFormModalInner({
             startTime,
             durationMinutes: parsedDuration,
             allowConflict,
+            scope: isRecurringEdit ? editScope : "single",
           },
         );
       } else if (modalState.open && modalState.mode === "edit") {
@@ -222,6 +452,7 @@ function ConsultationFormModalInner({
           durationMinutes: parsedDuration,
           addressOverride: modality === "domicilio" ? addressOverride : null,
           allowConflict,
+          scope: isRecurringEdit ? editScope : "single",
         });
       } else {
         return;
@@ -248,11 +479,17 @@ function ConsultationFormModalInner({
     void submitForm(false);
   }
 
+  const isRecurrenceCreate = isCreate && createKind === "recurrence";
+  const recurrenceHasConflicts =
+    (recurrencePreview?.conflictOccurrenceCount ?? 0) > 0;
+
   const title = isReschedule
     ? "Remarcar Consulta"
     : isEdit
       ? "Editar Consulta"
-      : "Nova Consulta";
+      : isRecurrenceCreate
+        ? "Nova Recorrência Semanal"
+        : "Nova Consulta";
 
   return (
     <div
@@ -292,6 +529,101 @@ function ConsultationFormModalInner({
         </div>
 
         <form onSubmit={handleFormSubmit} className="space-y-4">
+          {/* Alternador Consulta única vs Recorrência semanal */}
+          {isCreate ? (
+            <div
+              role="group"
+              aria-label="Tipo de agendamento"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-muted p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={createKind === "single"}
+                onClick={() => {
+                  setCreateKind("single");
+                  invalidateRecurrencePreview();
+                }}
+                className={cn(
+                  "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  createKind === "single"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Consulta única
+              </button>
+              <button
+                type="button"
+                aria-pressed={createKind === "recurrence"}
+                onClick={() => {
+                  setCreateKind("recurrence");
+                  invalidateRecurrencePreview();
+                }}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  createKind === "recurrence"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Recorrência semanal</span>
+              </button>
+            </div>
+          ) : null}
+
+          {/* Escolha de escopo para edição/remarcação de Consulta recorrente */}
+          {isRecurringEdit ? (
+            <div className="space-y-1.5 rounded-lg border border-border bg-surface-muted/50 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <Repeat className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>Aplicar alteração em</span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  aria-pressed={editScope === "single"}
+                  onClick={() => {
+                    setEditScope("single");
+                    setConflicts([]);
+                    setErrorMessage(null);
+                  }}
+                  className={cn(
+                    "rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
+                    editScope === "single"
+                      ? "border-primary bg-surface font-medium text-foreground shadow-xs"
+                      : "border-border bg-surface/50 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Só esta Consulta
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={editScope === "this_and_following"}
+                  onClick={() => {
+                    setEditScope("this_and_following");
+                    setConflicts([]);
+                    setErrorMessage(null);
+                  }}
+                  className={cn(
+                    "rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
+                    editScope === "this_and_following"
+                      ? "border-primary bg-surface font-medium text-foreground shadow-xs"
+                      : "border-border bg-surface/50 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Esta e as próximas
+                </button>
+              </div>
+              {editScope === "this_and_following" ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Afeta apenas Consultas ainda agendadas a partir desta data,
+                  preservando o histórico já realizado.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           {!isReschedule ? (
             <>
               <div className="space-y-1.5">
@@ -305,7 +637,10 @@ function ConsultationFormModalInner({
                   <select
                     id="consulta-paciente"
                     value={patientId}
-                    onChange={(e) => setPatientId(e.target.value)}
+                    onChange={(e) => {
+                      setPatientId(e.target.value);
+                      invalidateRecurrencePreview();
+                    }}
                     required
                     className="flex h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                   >
@@ -349,7 +684,10 @@ function ConsultationFormModalInner({
                   <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-muted p-1">
                     <button
                       type="button"
-                      onClick={() => setModality("consultorio")}
+                      onClick={() => {
+                        setModality("consultorio");
+                        invalidateRecurrencePreview();
+                      }}
                       className={cn(
                         "inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                         modality === "consultorio"
@@ -362,7 +700,10 @@ function ConsultationFormModalInner({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setModality("domicilio")}
+                      onClick={() => {
+                        setModality("domicilio");
+                        invalidateRecurrencePreview();
+                      }}
                       className={cn(
                         "inline-flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                         modality === "domicilio"
@@ -394,7 +735,9 @@ function ConsultationFormModalInner({
                       htmlFor="consulta-endereco-override"
                       className="text-xs"
                     >
-                      Sobrescrever endereço nesta Consulta (opcional)
+                      Sobrescrever endereço{" "}
+                      {isRecurrenceCreate ? "na série" : "nesta Consulta"}{" "}
+                      (opcional)
                     </Label>
                     <Input
                       id="consulta-endereco-override"
@@ -408,54 +751,86 @@ function ConsultationFormModalInner({
             </>
           ) : null}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="consulta-data">Data</Label>
-              <DatePickerInput
-                id="consulta-data"
-                required
-                popoverDirection="up"
-                value={scheduledDate}
-                onChange={(nextDate) => {
-                  setScheduledDate(nextDate);
-                  setConflicts([]);
-                }}
-              />
-            </div>
+          {isRecurrenceCreate ? (
+            <RecurrenceScheduleFields
+              startDate={scheduledDate}
+              onStartDateChange={(nextDate) => {
+                setScheduledDate(nextDate);
+                invalidateRecurrencePreview();
+              }}
+              endType={recurrenceEndType}
+              onEndTypeChange={(nextType) => {
+                setRecurrenceEndType(nextType);
+                invalidateRecurrencePreview();
+              }}
+              occurrenceCount={occurrenceCount}
+              onOccurrenceCountChange={(val) => {
+                setOccurrenceCount(val);
+                invalidateRecurrencePreview();
+              }}
+              endDate={recurrenceEndDate}
+              onEndDateChange={(nextDate) => {
+                setRecurrenceEndDate(nextDate);
+                invalidateRecurrencePreview();
+              }}
+              weekdayRules={weekdayRules}
+              onToggleWeekday={handleToggleWeekday}
+              onUpdateRule={handleUpdateRule}
+              preview={recurrencePreview}
+              loadingPreview={loadingPreview}
+              onRequestPreview={() => void requestRecurrencePreview()}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="consulta-data">Data</Label>
+                <DatePickerInput
+                  id="consulta-data"
+                  required
+                  popoverDirection="up"
+                  value={scheduledDate}
+                  onChange={(nextDate) => {
+                    setScheduledDate(nextDate);
+                    setConflicts([]);
+                  }}
+                />
+              </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="consulta-horario">Horário</Label>
-              <TimePickerInput
-                id="consulta-horario"
-                required
-                popoverDirection="up"
-                value={startTime}
-                onChange={(nextTime) => {
-                  setStartTime(nextTime);
-                  setConflicts([]);
-                }}
-              />
-            </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="consulta-horario">Horário</Label>
+                <TimePickerInput
+                  id="consulta-horario"
+                  required
+                  popoverDirection="up"
+                  value={startTime}
+                  onChange={(nextTime) => {
+                    setStartTime(nextTime);
+                    setConflicts([]);
+                  }}
+                />
+              </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="consulta-duracao">Duração (min)</Label>
-              <Input
-                id="consulta-duracao"
-                type="number"
-                min={5}
-                max={480}
-                required
-                value={durationMinutes}
-                onChange={(e) => {
-                  setDurationMinutes(e.target.value);
-                  setDurationTouched(true);
-                  setConflicts([]);
-                }}
-              />
+              <div className="space-y-1.5">
+                <Label htmlFor="consulta-duracao">Duração (min)</Label>
+                <Input
+                  id="consulta-duracao"
+                  type="number"
+                  min={5}
+                  max={480}
+                  required
+                  value={durationMinutes}
+                  onChange={(e) => {
+                    setDurationMinutes(e.target.value);
+                    setDurationTouched(true);
+                    setConflicts([]);
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
-          {conflicts.length > 0 ? (
+          {/* Alerta de conflito para criação única ou edição/remarcação */}
+          {!isRecurrenceCreate && conflicts.length > 0 ? (
             <div
               role="alert"
               className="space-y-2.5 rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger"
@@ -513,30 +888,80 @@ function ConsultationFormModalInner({
             </p>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
-              disabled={submitting}
+              disabled={submitting || loadingPreview}
             >
               Cancelar
             </Button>
-            <Button
-              type="submit"
-              disabled={
-                submitting ||
-                (!isReschedule && selectablePatients.length === 0)
-              }
-            >
-              {submitting
-                ? "Salvando..."
-                : isReschedule
-                  ? "Salvar remarcação"
-                  : isEdit
-                    ? "Salvar alterações"
-                    : "Agendar Consulta"}
-            </Button>
+
+            {isRecurrenceCreate ? (
+              !recurrencePreview ? (
+                <Button
+                  type="submit"
+                  disabled={
+                    loadingPreview ||
+                    selectablePatients.length === 0 ||
+                    weekdayRules.length === 0
+                  }
+                >
+                  {loadingPreview
+                    ? "Gerando prévia..."
+                    : "Visualizar prévia"}
+                </Button>
+              ) : recurrenceHasConflicts ? (
+                <Button
+                  type="button"
+                  disabled={
+                    submitting || recurrencePreview.totalOccurrences === 0
+                  }
+                  onClick={() => void submitRecurrence(true)}
+                  className="bg-danger text-white hover:opacity-90"
+                >
+                  {submitting
+                    ? "Agendando..."
+                    : `Confirmar encaixe e agendar ${recurrencePreview.totalOccurrences} ${
+                        recurrencePreview.totalOccurrences === 1
+                          ? "Consulta"
+                          : "Consultas"
+                      }`}
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  disabled={
+                    submitting || recurrencePreview.totalOccurrences === 0
+                  }
+                >
+                  {submitting
+                    ? "Agendando..."
+                    : `Agendar ${recurrencePreview.totalOccurrences} ${
+                        recurrencePreview.totalOccurrences === 1
+                          ? "Consulta"
+                          : "Consultas"
+                      }`}
+                </Button>
+              )
+            ) : (
+              <Button
+                type="submit"
+                disabled={
+                  submitting ||
+                  (!isReschedule && selectablePatients.length === 0)
+                }
+              >
+                {submitting
+                  ? "Salvando..."
+                  : isReschedule
+                    ? "Salvar remarcação"
+                    : isEdit
+                      ? "Salvar alterações"
+                      : "Agendar Consulta"}
+              </Button>
+            )}
           </div>
         </form>
       </div>

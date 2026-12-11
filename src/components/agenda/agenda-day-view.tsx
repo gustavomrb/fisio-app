@@ -27,6 +27,7 @@ import type {
 import {
   CONSULTATION_TYPE_LABELS,
   ModalityBadge,
+  RecurrenceBadge,
   RouteShortcuts,
   SHIFT_ICONS,
   StatusBadge,
@@ -413,6 +414,9 @@ export function AgendaDayView({
 
                                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                   <ModalityBadge modality={c.modality} compact />
+                                  {c.recurrenceId ? (
+                                    <RecurrenceBadge compact />
+                                  ) : null}
                                   <span>{CONSULTATION_TYPE_LABELS[c.type]}</span>
                                   <span>·</span>
                                   <span className="font-mono-tabular">

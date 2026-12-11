@@ -7,6 +7,7 @@ import {
   Home,
   Moon,
   Navigation,
+  Repeat,
   Sun,
   XCircle,
 } from "lucide-react";
@@ -123,6 +124,31 @@ export function StatusBadge({
   );
 }
 
+export function RecurrenceBadge({
+  compact = false,
+  className,
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      title="Consulta pertencente a uma Recorrência semanal"
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted/80 font-medium text-muted-foreground whitespace-nowrap",
+        compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]",
+        className,
+      )}
+    >
+      <Repeat
+        className={compact ? "h-2.5 w-2.5 shrink-0" : "h-3 w-3 shrink-0"}
+        aria-hidden="true"
+      />
+      <span>Recorrente</span>
+    </span>
+  );
+}
+
 export function RouteShortcuts({
   address,
   compact = false,
@@ -189,7 +215,10 @@ export function MobileConsultationRow({
             {consultation.patientName}
           </span>
         </div>
-        <ModalityBadge modality={consultation.modality} compact />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ModalityBadge modality={consultation.modality} compact />
+          {consultation.recurrenceId ? <RecurrenceBadge compact /> : null}
+        </div>
       </div>
       <StatusBadge status={consultation.status} />
     </button>

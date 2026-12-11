@@ -6,26 +6,67 @@ import { requireSession } from "@/lib/auth/guard";
 import {
   ConsultationConflictError,
   createConsultation,
-  rescheduleConsultation,
-  updateConsultation,
   updateConsultationStatus,
   type Consultation,
   type ConsultationConflictItem,
   type CreateConsultationInput,
-  type RescheduleConsultationInput,
-  type UpdateConsultationInput,
   type UpdateConsultationStatusInput,
 } from "@/services/consultations";
+import {
+  cancelConsultationSeries,
+  createWeeklyRecurrence,
+  previewWeeklyRecurrence,
+  RecurrenceConflictError,
+  rescheduleConsultationSeries,
+  updateConsultationSeries,
+  type CancelConsultationSeriesInput,
+  type CreateWeeklyRecurrenceInput,
+  type RecurrencePreviewOccurrence,
+  type RecurrencePreviewResult,
+  type RescheduleConsultationSeriesInput,
+  type UpdateConsultationSeriesInput,
+  type WeeklyRecurrenceInput,
+} from "@/services/recurrences";
 
 export type ConsultationMutationResult =
   | {
       status: "success";
       consultation: Consultation;
+      affectedCount?: number;
       message?: string;
     }
   | {
       status: "conflict";
       conflicts: ConsultationConflictItem[];
+      occurrenceConflicts?: RecurrencePreviewOccurrence[];
+      message: string;
+    }
+  | {
+      status: "error";
+      message: string;
+    };
+
+export type RecurrencePreviewActionResult =
+  | {
+      status: "success";
+      preview: RecurrencePreviewResult;
+    }
+  | {
+      status: "error";
+      message: string;
+    };
+
+export type RecurrenceMutationResult =
+  | {
+      status: "success";
+      recurrenceId: string;
+      consultations: Consultation[];
+      message: string;
+    }
+  | {
+      status: "conflict";
+      conflicts: ConsultationConflictItem[];
+      occurrenceConflicts: RecurrencePreviewOccurrence[];
       message: string;
     }
   | {
@@ -37,6 +78,14 @@ function handleConsultationError(
   error: unknown,
   fallback: string,
 ): ConsultationMutationResult {
+  if (error instanceof RecurrenceConflictError) {
+    return {
+      status: "conflict",
+      conflicts: error.conflicts,
+      occurrenceConflicts: error.occurrenceConflicts,
+      message: error.message,
+    };
+  }
   if (error instanceof ConsultationConflictError) {
     return {
       status: "conflict",
@@ -75,6 +124,7 @@ export async function createConsultationAction(
     return {
       status: "success",
       consultation,
+      affectedCount: 1,
       message: "Consulta agendada com sucesso.",
     };
   } catch (error) {
@@ -84,17 +134,21 @@ export async function createConsultationAction(
 
 export async function updateConsultationAction(
   id: string,
-  input: UpdateConsultationInput,
+  input: UpdateConsultationSeriesInput,
 ): Promise<ConsultationMutationResult> {
   await requireSession("/agenda");
 
   try {
-    const consultation = await updateConsultation(id, input);
-    revalidateConsultationPaths(consultation.patientId);
+    const result = await updateConsultationSeries(id, input);
+    revalidateConsultationPaths(result.consultation.patientId);
     return {
       status: "success",
-      consultation,
-      message: "Consulta atualizada com sucesso.",
+      consultation: result.consultation,
+      affectedCount: result.affectedCount,
+      message:
+        result.affectedCount > 1
+          ? `${result.affectedCount} Consultas atualizadas com sucesso.`
+          : "Consulta atualizada com sucesso.",
     };
   } catch (error) {
     return handleConsultationError(
@@ -106,17 +160,21 @@ export async function updateConsultationAction(
 
 export async function rescheduleConsultationAction(
   id: string,
-  input: RescheduleConsultationInput,
+  input: RescheduleConsultationSeriesInput,
 ): Promise<ConsultationMutationResult> {
   await requireSession("/agenda");
 
   try {
-    const consultation = await rescheduleConsultation(id, input);
-    revalidateConsultationPaths(consultation.patientId);
+    const result = await rescheduleConsultationSeries(id, input);
+    revalidateConsultationPaths(result.consultation.patientId);
     return {
       status: "success",
-      consultation,
-      message: "Consulta remarcada com sucesso.",
+      consultation: result.consultation,
+      affectedCount: result.affectedCount,
+      message:
+        result.affectedCount > 1
+          ? `${result.affectedCount} Consultas remarcadas com sucesso.`
+          : "Consulta remarcada com sucesso.",
     };
   } catch (error) {
     return handleConsultationError(
@@ -138,11 +196,102 @@ export async function updateConsultationStatusAction(
     return {
       status: "success",
       consultation,
+      affectedCount: 1,
     };
   } catch (error) {
     return handleConsultationError(
       error,
       "Não foi possível atualizar o status da Consulta.",
     );
+  }
+}
+
+export async function cancelConsultationSeriesAction(
+  id: string,
+  input: CancelConsultationSeriesInput,
+): Promise<ConsultationMutationResult> {
+  await requireSession("/agenda");
+
+  try {
+    const result = await cancelConsultationSeries(id, input);
+    revalidateConsultationPaths(result.consultation.patientId);
+    return {
+      status: "success",
+      consultation: result.consultation,
+      affectedCount: result.affectedCount,
+      message:
+        result.affectedCount > 1
+          ? `${result.affectedCount} Consultas canceladas.`
+          : "Consulta cancelada.",
+    };
+  } catch (error) {
+    return handleConsultationError(
+      error,
+      "Não foi possível cancelar a Consulta.",
+    );
+  }
+}
+
+export async function previewWeeklyRecurrenceAction(
+  input: WeeklyRecurrenceInput,
+): Promise<RecurrencePreviewActionResult> {
+  await requireSession("/agenda");
+
+  try {
+    const preview = await previewWeeklyRecurrence(input);
+    return { status: "success", preview };
+  } catch (error) {
+    if (error instanceof ZodError) {
+      return {
+        status: "error",
+        message: error.issues[0]?.message ?? "Verifique os dados da Recorrência.",
+      };
+    }
+    if (error instanceof Error) {
+      return { status: "error", message: error.message };
+    }
+    return {
+      status: "error",
+      message: "Não foi possível gerar a prévia da Recorrência.",
+    };
+  }
+}
+
+export async function createWeeklyRecurrenceAction(
+  input: CreateWeeklyRecurrenceInput,
+): Promise<RecurrenceMutationResult> {
+  await requireSession("/agenda");
+
+  try {
+    const result = await createWeeklyRecurrence(input);
+    revalidateConsultationPaths(result.recurrence.patientId);
+    return {
+      status: "success",
+      recurrenceId: result.recurrence.id,
+      consultations: result.consultations,
+      message: `${result.consultations.length} Consultas agendadas na Recorrência.`,
+    };
+  } catch (error) {
+    if (error instanceof RecurrenceConflictError) {
+      return {
+        status: "conflict",
+        conflicts: error.conflicts,
+        occurrenceConflicts: error.occurrenceConflicts,
+        message: error.message,
+      };
+    }
+    if (error instanceof ZodError) {
+      return {
+        status: "error",
+        message: error.issues[0]?.message ?? "Verifique os dados da Recorrência.",
+      };
+    }
+    if (error instanceof Error) {
+      return { status: "error", message: error.message };
+    }
+    return {
+      status: "error",
+      message: "Não foi possível criar a Recorrência.",
+    };
   }
 }

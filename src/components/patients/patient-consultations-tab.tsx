@@ -3,6 +3,7 @@ import { Calendar, ExternalLink, MapPin, Plus } from "lucide-react";
 import {
   CONSULTATION_TYPE_LABELS,
   ModalityBadge,
+  RecurrenceBadge,
   RouteShortcuts,
   StatusBadge,
 } from "@/components/agenda/consultation-badges";
@@ -133,6 +134,7 @@ export function PatientConsultationsTab({
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         <ModalityBadge modality={c.modality} compact />
+                        {c.recurrenceId ? <RecurrenceBadge compact /> : null}
                         <span className="text-xs text-muted-foreground">
                           {CONSULTATION_TYPE_LABELS[c.type]}
                         </span>

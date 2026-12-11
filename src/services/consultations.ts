@@ -1,5 +1,16 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, lte, ne, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lte,
+  ne,
+  notInArray,
+  type SQL,
+} from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import type {
@@ -227,6 +238,80 @@ export async function findConflictingConsultations(
   return conflicts;
 }
 
+export async function findConflictsForSlots(
+  slots: ReadonlyArray<ConsultationSlot>,
+  options?: { excludeConsultationIds?: string[] },
+): Promise<ConsultationConflictItem[][]> {
+  if (slots.length === 0) return [];
+
+  let minDate = slots[0].scheduledDate;
+  let maxDate = slots[0].scheduledDate;
+  for (const slot of slots) {
+    if (slot.scheduledDate < minDate) minDate = slot.scheduledDate;
+    if (slot.scheduledDate > maxDate) maxDate = slot.scheduledDate;
+  }
+
+  const db = getDb();
+  const conditions: SQL[] = [
+    gte(schema.consultations.scheduledDate, addDays(minDate, -1)),
+    lte(schema.consultations.scheduledDate, addDays(maxDate, 1)),
+    inArray(schema.consultations.status, BLOCKING_STATUSES),
+  ];
+  if (options?.excludeConsultationIds && options.excludeConsultationIds.length > 0) {
+    conditions.push(
+      notInArray(schema.consultations.id, options.excludeConsultationIds),
+    );
+  }
+
+  const rows = await queryConsultationsWithPatient(db)
+    .where(and(...conditions))
+    .orderBy(
+      asc(schema.consultations.scheduledDate),
+      asc(schema.consultations.startTime),
+      asc(schema.consultations.createdAt),
+    );
+
+  const existingIntervals = rows.map((row) => ({
+    interval: toAbsoluteInterval({
+      scheduledDate: row.consultation.scheduledDate,
+      startTime: row.consultation.startTime,
+      durationMinutes: row.consultation.durationMinutes,
+    }),
+    item: {
+      id: row.consultation.id,
+      patientId: row.consultation.patientId,
+      patientName: row.patient.name,
+      type:
+        row.consultation.type === "avaliacao" ? "avaliacao" : "acompanhamento",
+      modality:
+        row.consultation.modality === "domicilio" ? "domicilio" : "consultorio",
+      status:
+        row.consultation.status === "realizada" ? "realizada" : "agendada",
+      scheduledDate: row.consultation.scheduledDate,
+      startTime: row.consultation.startTime,
+      endTime: computeEndTime(
+        row.consultation.startTime,
+        row.consultation.durationMinutes,
+      ),
+      durationMinutes: row.consultation.durationMinutes,
+    } satisfies ConsultationConflictItem,
+  }));
+
+  return slots.map((slot) => {
+    const target = toAbsoluteInterval(slot);
+    const matched: ConsultationConflictItem[] = [];
+    for (const existing of existingIntervals) {
+      if (
+        target.start < existing.interval.end &&
+        existing.interval.start < target.end
+      ) {
+        matched.push(existing.item);
+      }
+    }
+    return matched;
+  });
+}
+
 async function assertNoConflict(
   slot: ConsultationSlot,
   options: { allowConflict: boolean; excludeConsultationId?: string },
@@ -244,6 +329,7 @@ async function assertNoConflict(
 export interface Consultation {
   id: string;
   patientId: string;
+  recurrenceId: string | null;
   patientName: string;
   patientPhone: string | null;
   patientAddress: string | null;
@@ -292,6 +378,7 @@ function mapConsultationRow(
   return {
     id: row.consultation.id,
     patientId: row.consultation.patientId,
+    recurrenceId: row.consultation.recurrenceId ?? null,
     patientName: row.patient.name,
     patientPhone: row.patient.phone,
     patientAddress: row.patient.address,

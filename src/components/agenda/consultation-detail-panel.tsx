@@ -12,7 +12,10 @@ import {
   Phone,
   X,
 } from "lucide-react";
-import { updateConsultationStatusAction } from "@/app/actions/consultations";
+import {
+  cancelConsultationSeriesAction,
+  updateConsultationStatusAction,
+} from "@/app/actions/consultations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatBrazilianPhone } from "@/lib/format";
@@ -26,6 +29,7 @@ import {
   CONSULTATION_STATUS_LABELS,
   CONSULTATION_TYPE_LABELS,
   ModalityBadge,
+  RecurrenceBadge,
   RouteShortcuts,
   StatusBadge,
 } from "./consultation-badges";
@@ -60,6 +64,8 @@ export function ConsultationDetailPanel({
   const [statusNote, setStatusNote] = React.useState(
     consultation.statusNote ?? "",
   );
+  const [confirmCancelScope, setConfirmCancelScope] = React.useState(false);
+  const [feedback, setFeedback] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const dayParts = formatDayPartsPtBr(consultation.scheduledDate);
@@ -73,9 +79,22 @@ export function ConsultationDetailPanel({
   async function applyStatus(
     nextStatus: ConsultationStatus,
     note?: string | null,
+    options?: { askScope?: boolean },
   ) {
+    if (
+      nextStatus === "cancelada" &&
+      consultation.recurrenceId &&
+      options?.askScope
+    ) {
+      setConfirmCancelScope(true);
+      setError(null);
+      setFeedback(null);
+      return;
+    }
+
     setPendingStatus(nextStatus);
     setError(null);
+    setFeedback(null);
     try {
       const result = await updateConsultationStatusAction(consultation.id, {
         status: nextStatus,
@@ -91,6 +110,31 @@ export function ConsultationDetailPanel({
         } else {
           setNoteTarget(null);
         }
+        setConfirmCancelScope(false);
+      } else {
+        setError(result.message);
+      }
+    } finally {
+      setPendingStatus(null);
+    }
+  }
+
+  async function applyScopedCancel(scope: "single" | "this_and_following") {
+    setPendingStatus("cancelada");
+    setError(null);
+    setFeedback(null);
+    try {
+      const result = await cancelConsultationSeriesAction(consultation.id, {
+        scope,
+        statusNote: statusNote.trim() ? statusNote.trim() : null,
+      });
+      if (result.status === "success") {
+        setConfirmCancelScope(false);
+        setNoteTarget("cancelada");
+        if (result.message) {
+          setFeedback(result.message);
+        }
+        onUpdated(result.consultation);
       } else {
         setError(result.message);
       }
@@ -114,6 +158,7 @@ export function ConsultationDetailPanel({
           <div className="flex flex-wrap items-center gap-1.5">
             <ModalityBadge modality={consultation.modality} />
             <StatusBadge status={consultation.status} />
+            {consultation.recurrenceId ? <RecurrenceBadge /> : null}
           </div>
           <Link
             href={`/pacientes/${consultation.patientId}`}
@@ -225,7 +270,9 @@ export function ConsultationDetailPanel({
                 key={st}
                 type="button"
                 disabled={pendingStatus !== null}
-                onClick={() => void applyStatus(st, statusNote)}
+                onClick={() =>
+                  void applyStatus(st, statusNote, { askScope: true })
+                }
                 className={cn(
                   "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60",
                   isCurrent
@@ -252,7 +299,57 @@ export function ConsultationDetailPanel({
           })}
         </div>
 
-        {showNoteEditor ? (
+        {confirmCancelScope && consultation.recurrenceId ? (
+          <div className="space-y-2.5 rounded-lg border border-border-strong bg-surface-muted/70 p-3 text-xs">
+            <div className="space-y-0.5">
+              <p className="font-medium text-foreground">
+                Cancelar Consulta da Recorrência
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Escolha se deseja cancelar apenas esta Consulta ou também as
+                próximas ainda agendadas (preservando o histórico já realizado).
+              </p>
+            </div>
+            <Input
+              value={statusNote}
+              onChange={(e) => setStatusNote(e.target.value)}
+              placeholder="Observação curta opcional"
+              maxLength={500}
+              className="h-8 text-xs bg-surface"
+            />
+            <div className="flex flex-col gap-1.5 sm:flex-row">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pendingStatus !== null}
+                onClick={() => void applyScopedCancel("single")}
+                className="flex-1 text-xs"
+              >
+                Só esta Consulta
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={pendingStatus !== null}
+                onClick={() => void applyScopedCancel("this_and_following")}
+                className="flex-1 bg-danger text-white hover:opacity-90 text-xs"
+              >
+                Esta e as próximas
+              </Button>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={pendingStatus !== null}
+                onClick={() => setConfirmCancelScope(false)}
+                className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Voltar
+              </button>
+            </div>
+          </div>
+        ) : showNoteEditor ? (
           <div className="space-y-1.5 rounded-md border border-border bg-surface-muted/50 p-2.5">
             <label
               htmlFor={`status-note-${consultation.id}`}
@@ -281,6 +378,10 @@ export function ConsultationDetailPanel({
               </Button>
             </div>
           </div>
+        ) : null}
+
+        {feedback ? (
+          <p className="text-xs font-medium text-ok">{feedback}</p>
         ) : null}
 
         {error ? (
