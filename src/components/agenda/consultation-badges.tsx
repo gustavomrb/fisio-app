@@ -6,7 +6,6 @@ import {
   CloudSun,
   Home,
   Moon,
-  Navigation,
   Repeat,
   Sun,
   XCircle,
@@ -15,13 +14,14 @@ import type {
   ConsultationModality,
   ConsultationType,
 } from "@/lib/clinic-identity";
-import { getGoogleMapsUrl, getWazeUrl } from "@/lib/maps";
 import type { ScheduleShift } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
   Consultation,
   ConsultationStatus,
 } from "@/services/consultations";
+
+export { RouteShortcuts } from "./route-shortcuts";
 
 export const SHIFT_ICONS: Record<ScheduleShift, typeof Sun> = {
   manha: Sun,
@@ -146,44 +146,6 @@ export function RecurrenceBadge({
       />
       <span>Recorrente</span>
     </span>
-  );
-}
-
-export function RouteShortcuts({
-  address,
-  compact = false,
-}: {
-  address: string;
-  compact?: boolean;
-}) {
-  const linkClass = cn(
-    "inline-flex items-center gap-1 rounded-md border border-domicilio-border bg-surface font-medium text-foreground transition-colors hover:bg-surface-muted whitespace-nowrap",
-    compact ? "h-6 px-2 text-[10px]" : "h-7 px-2.5 text-[11px]",
-  );
-
-  return (
-    <div className="inline-flex items-center gap-1.5">
-      <a
-        href={getGoogleMapsUrl(address)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={linkClass}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <Navigation className="h-3 w-3 text-domicilio" aria-hidden="true" />
-        <span>Maps</span>
-      </a>
-      <a
-        href={getWazeUrl(address)}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={linkClass}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <Navigation className="h-3 w-3 text-domicilio" aria-hidden="true" />
-        <span>Waze</span>
-      </a>
-    </div>
   );
 }
 
