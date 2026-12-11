@@ -25,11 +25,18 @@ import {
 } from "@/components/financial/new-package-modal";
 import { Button } from "@/components/ui/button";
 import { DatePickerInput } from "@/components/ui/date-picker-input";
-import { formatCentsToBrl } from "@/lib/format";
-import { formatIsoDatePtBr, NEW_PACKAGE_EVENT } from "@/lib/schedule";
+import {
+  CHARGE_ORIGIN_LABELS,
+  CHARGE_STATUS_LABELS,
+  formatCentsToBrl,
+} from "@/lib/format";
+import {
+  formatIsoDatePtBr,
+  NEW_PACKAGE_EVENT,
+  parseIsoYearMonth,
+} from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
-  ChargeStatus,
   ChargeStatusFilter,
   CsvExportScope,
   MonthlyFinancialPanelData,
@@ -76,12 +83,6 @@ const STATUS_OPTIONS: readonly { value: ChargeStatusFilter; label: string }[] = 
   { value: "paga", label: "Pagas" },
   { value: "cancelada", label: "Canceladas" },
 ];
-
-const CHARGE_STATUS_LABELS: Record<ChargeStatus, string> = {
-  pendente: "Pendente",
-  paga: "Paga",
-  cancelada: "Cancelada",
-};
 
 function buildFinancialUrl(params: {
   year: number;
@@ -136,7 +137,7 @@ export function FinancialPanel({
   packageDefaults,
 }: FinancialPanelProps) {
   const router = useRouter();
-  const [todayYear, todayMonth] = todayIso.split("-").map(Number);
+  const { year: todayYear, month: todayMonth } = parseIsoYearMonth(todayIso);
 
   const [newPackageOpen, setNewPackageOpen] = React.useState(
     initialOpenNewPackage,
@@ -635,11 +636,7 @@ export function FinancialPanel({
                           {charge.origin === "pacote" ? (
                             <Package className="h-2.5 w-2.5" aria-hidden="true" />
                           ) : null}
-                          <span>
-                            {charge.origin === "pacote"
-                              ? "Pacote"
-                              : "Consulta avulsa"}
-                          </span>
+                          <span>{CHARGE_ORIGIN_LABELS[charge.origin]}</span>
                         </span>
                         <span
                           className={cn(

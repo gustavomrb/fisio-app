@@ -81,6 +81,14 @@ export function isValidIsoDate(value: string): boolean {
   );
 }
 
+export function parseIsoYearMonth(isoDate: string): {
+  year: number;
+  month: number;
+} {
+  const [year, month] = isoDate.split("-").map(Number);
+  return { year, month };
+}
+
 export function parseTimeToMinutes(time: string): number {
   const [hours, minutes] = time.split(":").map(Number);
   return hours * 60 + minutes;

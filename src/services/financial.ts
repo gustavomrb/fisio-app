@@ -7,6 +7,10 @@ import type {
   ConsultationType,
 } from "@/lib/clinic-identity";
 import {
+  CHARGE_ORIGIN_LABELS,
+  CHARGE_STATUS_LABELS,
+} from "@/lib/format";
+import {
   formatIsoDatePtBr,
   getTodayIsoDate,
   isValidIsoDate,
@@ -1003,9 +1007,10 @@ export function getMonthDateRange(year: number, month: number): {
   end: string;
 } {
   const paddedMonth = String(month).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return {
     start: `${year}-${paddedMonth}-01`,
-    end: `${year}-${paddedMonth}-31`,
+    end: `${year}-${paddedMonth}-${String(lastDay).padStart(2, "0")}`,
   };
 }
 
@@ -1019,6 +1024,38 @@ export function getYearDateRange(year: number): {
   };
 }
 
+function buildChargeFilterConditions(filters: {
+  status: ChargeStatusFilter;
+  patientId: string | null;
+}): SQL[] {
+  const conditions: SQL[] = [];
+  if (filters.status !== "all") {
+    conditions.push(eq(schema.charges.status, filters.status));
+  }
+  if (filters.patientId) {
+    conditions.push(eq(schema.charges.patientId, filters.patientId));
+  }
+  return conditions;
+}
+
+async function aggregateCharges(
+  db: DbOrTx,
+  whereClause: SQL,
+): Promise<{ totalCents: number; count: number }> {
+  const [row] = await db
+    .select({
+      totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(schema.charges)
+    .where(whereClause);
+
+  return {
+    totalCents: row?.totalCents ?? 0,
+    count: row?.count ?? 0,
+  };
+}
+
 export async function getMonthlyFinancialPanel(
   input: MonthlyFinancialPanelInput,
 ): Promise<MonthlyFinancialPanelData> {
@@ -1029,48 +1066,30 @@ export async function getMonthlyFinancialPanel(
   const listConditions: SQL[] = [
     gte(schema.charges.referenceDate, start),
     lte(schema.charges.referenceDate, end),
+    ...buildChargeFilterConditions({
+      status: parsed.status,
+      patientId: parsed.patientId,
+    }),
   ];
-  if (parsed.status !== "all") {
-    listConditions.push(eq(schema.charges.status, parsed.status));
-  }
-  if (parsed.patientId) {
-    listConditions.push(eq(schema.charges.patientId, parsed.patientId));
-  }
 
   const [receivedAgg, expectedAgg, openAllAgg, chargeRows] = await Promise.all([
-    db
-      .select({
-        totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(schema.charges)
-      .where(
-        and(
-          eq(schema.charges.status, "paga"),
-          gte(schema.charges.paidAt, start),
-          lte(schema.charges.paidAt, end),
-        ),
-      ),
-    db
-      .select({
-        totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(schema.charges)
-      .where(
-        and(
-          eq(schema.charges.status, "pendente"),
-          gte(schema.charges.referenceDate, start),
-          lte(schema.charges.referenceDate, end),
-        ),
-      ),
-    db
-      .select({
-        totalCents: sql<number>`coalesce(sum(${schema.charges.amountCents}), 0)::int`,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(schema.charges)
-      .where(eq(schema.charges.status, "pendente")),
+    aggregateCharges(
+      db,
+      and(
+        eq(schema.charges.status, "paga"),
+        gte(schema.charges.paidAt, start),
+        lte(schema.charges.paidAt, end),
+      )!,
+    ),
+    aggregateCharges(
+      db,
+      and(
+        eq(schema.charges.status, "pendente"),
+        gte(schema.charges.referenceDate, start),
+        lte(schema.charges.referenceDate, end),
+      )!,
+    ),
+    aggregateCharges(db, eq(schema.charges.status, "pendente")),
     db
       .select({
         charge: schema.charges,
@@ -1093,12 +1112,12 @@ export async function getMonthlyFinancialPanel(
   return {
     year: parsed.year,
     month: parsed.month,
-    receivedInMonthCents: receivedAgg[0]?.totalCents ?? 0,
-    receivedInMonthCount: receivedAgg[0]?.count ?? 0,
-    expectedInMonthCents: expectedAgg[0]?.totalCents ?? 0,
-    expectedInMonthCount: expectedAgg[0]?.count ?? 0,
-    totalOpenAllTimeCents: openAllAgg[0]?.totalCents ?? 0,
-    totalOpenAllTimeCount: openAllAgg[0]?.count ?? 0,
+    receivedInMonthCents: receivedAgg.totalCents,
+    receivedInMonthCount: receivedAgg.count,
+    expectedInMonthCents: expectedAgg.totalCents,
+    expectedInMonthCount: expectedAgg.count,
+    totalOpenAllTimeCents: openAllAgg.totalCents,
+    totalOpenAllTimeCount: openAllAgg.count,
     charges: chargeRows.map(({ charge, patientName, patientStatus }) => ({
       ...mapChargeRow(charge),
       patientName,
@@ -1138,16 +1157,6 @@ function formatCentsToCsvBrl(cents: number): string {
   return `${reais},${String(remainder).padStart(2, "0")}`;
 }
 
-function formatOriginLabel(origin: ChargeOrigin): string {
-  return origin === "pacote" ? "Pacote" : "Consulta avulsa";
-}
-
-function formatChargeStatusLabel(status: ChargeStatus): string {
-  if (status === "paga") return "Paga";
-  if (status === "cancelada") return "Cancelada";
-  return "Pendente";
-}
-
 export async function exportChargesCsv(
   input: ExportChargesCsvInput,
 ): Promise<ExportChargesCsvResult> {
@@ -1169,12 +1178,12 @@ export async function exportChargesCsv(
     filename = `cobrancas-${parsed.year}.csv`;
   }
 
-  if (parsed.status !== "all") {
-    conditions.push(eq(schema.charges.status, parsed.status));
-  }
-  if (parsed.patientId) {
-    conditions.push(eq(schema.charges.patientId, parsed.patientId));
-  }
+  conditions.push(
+    ...buildChargeFilterConditions({
+      status: parsed.status,
+      patientId: parsed.patientId,
+    }),
+  );
 
   const rows = await db
     .select({
@@ -1200,10 +1209,10 @@ export async function exportChargesCsv(
     const cells = [
       formatIsoDatePtBr(mapped.referenceDate),
       patientName,
-      formatOriginLabel(mapped.origin),
+      CHARGE_ORIGIN_LABELS[mapped.origin],
       mapped.description,
       formatCentsToCsvBrl(mapped.amountCents),
-      formatChargeStatusLabel(mapped.status),
+      CHARGE_STATUS_LABELS[mapped.status],
       mapped.paidAt ? formatIsoDatePtBr(mapped.paidAt) : "",
     ];
     lines.push(cells.map(escapeCsvCell).join(CSV_DELIMITER));

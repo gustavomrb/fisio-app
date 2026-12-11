@@ -1,5 +1,5 @@
 import { FinancialPanel } from "@/components/financial/financial-panel";
-import { getTodayIsoDate } from "@/lib/schedule";
+import { getTodayIsoDate, parseIsoYearMonth } from "@/lib/schedule";
 import {
   getMonthlyFinancialPanel,
   type ChargeStatusFilter,
@@ -47,7 +47,7 @@ export default async function FinanceiroPage({
 }: FinanceiroPageProps) {
   const resolved = await searchParams;
   const todayIso = getTodayIsoDate();
-  const [todayYear, todayMonth] = todayIso.split("-").map(Number);
+  const { year: todayYear, month: todayMonth } = parseIsoYearMonth(todayIso);
 
   const year = parseIntInRange(
     parseSingleParam(resolved.year),

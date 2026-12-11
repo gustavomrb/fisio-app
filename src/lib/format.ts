@@ -1,3 +1,14 @@
+export const CHARGE_STATUS_LABELS = {
+  pendente: "Pendente",
+  paga: "Paga",
+  cancelada: "Cancelada",
+} as const;
+
+export const CHARGE_ORIGIN_LABELS = {
+  consulta_avulsa: "Consulta avulsa",
+  pacote: "Pacote",
+} as const;
+
 export function formatCentsToBrlInput(cents: number): string {
   const safeCents = Number.isFinite(cents) ? Math.max(0, Math.round(cents)) : 0;
   const reais = Math.floor(safeCents / 100);

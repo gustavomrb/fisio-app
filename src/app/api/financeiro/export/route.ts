@@ -1,6 +1,6 @@
 import { ZodError } from "zod";
 import { auth } from "@/lib/auth";
-import { getTodayIsoDate } from "@/lib/schedule";
+import { getTodayIsoDate, parseIsoYearMonth } from "@/lib/schedule";
 import { exportChargesCsv, exportChargesCsvSchema } from "@/services/financial";
 
 function parseOptionalInt(raw: string | null): number | undefined {
@@ -22,8 +22,9 @@ export async function GET(request: Request): Promise<Response> {
   const statusParam = url.searchParams.get("status") ?? "all";
   const patientIdParam = url.searchParams.get("patientId");
 
-  const today = getTodayIsoDate();
-  const [defaultYear, defaultMonth] = today.split("-").map(Number);
+  const { year: defaultYear, month: defaultMonth } = parseIsoYearMonth(
+    getTodayIsoDate(),
+  );
 
   const rawYear = parseOptionalInt(url.searchParams.get("year"));
   const rawMonth = parseOptionalInt(url.searchParams.get("month"));

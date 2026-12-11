@@ -165,7 +165,7 @@ export function PendenciesDrawer({
               </p>
               <p className="max-w-xs text-xs text-muted-foreground">
                 Não há Consultas realizadas sem registro clínico nem Cobranças
-                pendentes de atendimentos já realizados.
+                pendentes de Consultas já realizadas.
               </p>
             </div>
           ) : (
