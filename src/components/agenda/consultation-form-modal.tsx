@@ -8,6 +8,7 @@ import {
   updateConsultationAction,
 } from "@/app/actions/consultations";
 import { Button } from "@/components/ui/button";
+import { DatePickerInput } from "@/components/ui/date-picker-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type {
@@ -409,13 +410,13 @@ function ConsultationFormModalInner({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="consulta-data">Data</Label>
-              <Input
+              <DatePickerInput
                 id="consulta-data"
-                type="date"
                 required
+                popoverDirection="up"
                 value={scheduledDate}
-                onChange={(e) => {
-                  setScheduledDate(e.target.value);
+                onChange={(nextDate) => {
+                  setScheduledDate(nextDate);
                   setConflicts([]);
                 }}
               />

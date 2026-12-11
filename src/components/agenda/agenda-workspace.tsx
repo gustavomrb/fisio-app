@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { DatePickerInput } from "@/components/ui/date-picker-input";
 import {
   addDays,
   addMonths,
@@ -231,16 +232,12 @@ export function AgendaWorkspace({
               </button>
             </div>
 
-            <input
-              type="date"
-              aria-label="Selecionar data"
+            <DatePickerInput
+              ariaLabel="Selecionar data"
               value={selectedDate}
-              onChange={(e) => {
-                if (e.target.value) {
-                  navigateTo({ date: e.target.value });
-                }
-              }}
-              className="h-8 rounded-lg border border-border bg-surface px-2.5 font-mono-tabular text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              onChange={(nextDate) => navigateTo({ date: nextDate })}
+              className="w-36"
+              inputClassName="h-8 text-xs"
             />
           </div>
 

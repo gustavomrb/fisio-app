@@ -195,6 +195,21 @@ export function formatIsoDatePtBr(isoDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
+export function maskPtBrDateInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)}`;
+}
+
+export function parsePtBrDateToIso(ptBrDate: string): string | null {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(ptBrDate.trim());
+  if (!match) return null;
+  const [, day, month, year] = match;
+  const iso = `${year}-${month}-${day}`;
+  return isValidIsoDate(iso) ? iso : null;
+}
+
 export function formatDayPartsPtBr(isoDate: string): {
   weekdayShort: string;
   weekdayLong: string;
