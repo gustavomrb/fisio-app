@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -122,16 +123,16 @@ export function PatientProntuarioTab({
     return [...filteredByType].reverse();
   }, [record.entries, filter]);
 
-  function startEditAssessment(assessment: ClinicalAssessment) {
-    setEditingKey(`assessment:${assessment.id}`);
+  function startEditAssessment(entryId: string, assessment: ClinicalAssessment) {
+    setEditingKey(entryId);
     setEditContent(assessment.content);
     setEditDate(assessment.assessmentDate);
     setConfirmDeleteKey(null);
     setActionError(null);
   }
 
-  function startEditEvolution(evolution: ClinicalEvolution) {
-    setEditingKey(`evolution:${evolution.id}`);
+  function startEditEvolution(entryId: string, evolution: ClinicalEvolution) {
+    setEditingKey(entryId);
     setEditContent(evolution.content);
     setConfirmDeleteKey(null);
     setActionError(null);
@@ -204,10 +205,10 @@ export function PatientProntuarioTab({
   }
 
   function handlePrint() {
-    setGeneratedAtLabel(formatNowPtBr());
-    requestAnimationFrame(() => {
-      window.print();
+    flushSync(() => {
+      setGeneratedAtLabel(formatNowPtBr());
     });
+    window.print();
   }
 
   const filterButtons: readonly {
@@ -330,7 +331,7 @@ export function PatientProntuarioTab({
             <p className="text-xs text-muted-foreground">
               {searchQuery.trim()
                 ? "Tente buscar por outra palavra-chave ou limpe o filtro."
-                : "Registre uma Avaliação ou marque uma Consulta como realizada para iniciar o histórico clínico."}
+                : "Registre uma Avaliação ou marque uma Consulta como realizada para iniciar o Prontuário."}
             </p>
           </div>
         ) : (
@@ -436,7 +437,9 @@ export function PatientProntuarioTab({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => startEditAssessment(assessment)}
+                          onClick={() =>
+                            startEditAssessment(entry.id, assessment)
+                          }
                           aria-label="Editar Avaliação"
                           className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
                         >
@@ -585,7 +588,7 @@ export function PatientProntuarioTab({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => startEditEvolution(evolution)}
+                        onClick={() => startEditEvolution(entry.id, evolution)}
                         aria-label="Editar Evolução"
                         className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-surface-muted hover:text-foreground cursor-pointer"
                       >

@@ -79,9 +79,7 @@ export function ProntuarioComposer({
   const firstPending = pendingConsultations[0] ?? null;
 
   const [manualOpen, setManualOpen] = React.useState<boolean>(false);
-  const [mode, setMode] = React.useState<ComposerMode>(
-    firstPending ? firstPending.requiredRecordType : "avaliacao",
-  );
+  const [manualMode, setManualMode] = React.useState<ComposerMode | null>(null);
   const [selectedConsultationId, setSelectedConsultationId] = React.useState<
     string | null
   >(firstPending ? firstPending.id : null);
@@ -99,6 +97,8 @@ export function ProntuarioComposer({
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const isOpen = pendingConsultations.length > 0 || manualOpen;
+  const mode: ComposerMode =
+    manualMode ?? (firstPending ? firstPending.requiredRecordType : "avaliacao");
 
   const pendingAssessmentConsultations = React.useMemo(
     () =>
@@ -111,7 +111,7 @@ export function ProntuarioComposer({
     () => ({
       focusTarget(target: ComposerTarget) {
         setManualOpen(true);
-        setMode(target.mode);
+        setManualMode(target.mode);
         setSelectedConsultationId(target.consultationId);
         if (target.mode === "avaliacao") {
           setAssessmentDate(target.assessmentDate ?? todayIso);
@@ -146,13 +146,20 @@ export function ProntuarioComposer({
       );
     }
 
-    if (!selectedConsultationId) return null;
+    if (!selectedConsultationId) {
+      if (!manualMode && firstPending?.requiredRecordType === "avaliacao") {
+        return firstPending.id;
+      }
+      return null;
+    }
     const stillValid = pendingAssessmentConsultations.some(
       (c) => c.id === selectedConsultationId,
     );
     return stillValid ? selectedConsultationId : null;
   }, [
     mode,
+    manualMode,
+    firstPending,
     selectedConsultationId,
     pendingConsultations,
     pendingAssessmentConsultations,
@@ -161,7 +168,7 @@ export function ProntuarioComposer({
 
   function openMode(nextMode: ComposerMode) {
     setManualOpen(true);
-    setMode(nextMode);
+    setManualMode(nextMode);
     setError(null);
     setFeedback(null);
 
@@ -180,6 +187,32 @@ export function ProntuarioComposer({
     requestAnimationFrame(() => {
       textareaRef.current?.focus();
     });
+  }
+
+  function advanceAfterSave(savedConsultationId: string | null) {
+    const remainingPending = pendingConsultations.filter(
+      (c) => c.id !== savedConsultationId,
+    );
+    if (remainingPending.length > 0) {
+      const next = remainingPending[0];
+      setManualMode(null);
+      setSelectedConsultationId(next.id);
+      if (next.requiredRecordType === "avaliacao") {
+        setAssessmentDate(next.scheduledDate);
+      }
+      return;
+    }
+
+    setManualMode(null);
+    if (mode === "avaliacao") {
+      setSelectedConsultationId(null);
+      setAssessmentDate(todayIso);
+    } else {
+      const nextEvol = realizedConsultationsWithoutEvolution.find(
+        (c) => c.id !== savedConsultationId,
+      );
+      setSelectedConsultationId(nextEvol ? nextEvol.id : null);
+    }
   }
 
   async function handleSubmit() {
@@ -208,20 +241,7 @@ export function ProntuarioComposer({
         }
         setContent("");
         setFeedback(result.message);
-        const remainingPending = pendingConsultations.filter(
-          (c) => c.id !== effectiveConsultationId,
-        );
-        if (remainingPending.length > 0) {
-          const next = remainingPending[0];
-          setMode(next.requiredRecordType);
-          setSelectedConsultationId(next.id);
-          if (next.requiredRecordType === "avaliacao") {
-            setAssessmentDate(next.scheduledDate);
-          }
-        } else {
-          setSelectedConsultationId(null);
-          setAssessmentDate(todayIso);
-        }
+        advanceAfterSave(effectiveConsultationId);
         onSaved();
       } else {
         if (!effectiveConsultationId) {
@@ -240,22 +260,7 @@ export function ProntuarioComposer({
         }
         setContent("");
         setFeedback(result.message);
-        const remainingPending = pendingConsultations.filter(
-          (c) => c.id !== effectiveConsultationId,
-        );
-        if (remainingPending.length > 0) {
-          const next = remainingPending[0];
-          setMode(next.requiredRecordType);
-          setSelectedConsultationId(next.id);
-          if (next.requiredRecordType === "avaliacao") {
-            setAssessmentDate(next.scheduledDate);
-          }
-        } else {
-          const nextEvol = realizedConsultationsWithoutEvolution.find(
-            (c) => c.id !== effectiveConsultationId,
-          );
-          setSelectedConsultationId(nextEvol ? nextEvol.id : null);
-        }
+        advanceAfterSave(effectiveConsultationId);
         onSaved();
       }
     } finally {
@@ -361,6 +366,7 @@ export function ProntuarioComposer({
                 type="button"
                 onClick={() => {
                   setManualOpen(false);
+                  setManualMode(null);
                   setError(null);
                   setFeedback(null);
                 }}

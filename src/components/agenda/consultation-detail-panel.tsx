@@ -75,6 +75,9 @@ export function ConsultationDetailPanel({
   );
   const [confirmCancelScope, setConfirmCancelScope] = React.useState(false);
   const [assessmentExpanded, setAssessmentExpanded] = React.useState(false);
+  const [expandedEvolutions, setExpandedEvolutions] = React.useState<
+    Record<string, boolean>
+  >({});
   const [error, setError] = React.useState<string | null>(null);
 
   const dayParts = formatDayPartsPtBr(consultation.scheduledDate);
@@ -467,20 +470,51 @@ export function ConsultationDetailPanel({
               </span>
             </p>
             <div className="space-y-1.5">
-              {clinicalSummary.recentEvolutions.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="rounded-md border border-border bg-surface px-2.5 py-2 space-y-0.5"
-                >
-                  <p className="font-mono-tabular text-[10px] font-medium text-muted-foreground">
-                    {formatIsoDatePtBr(ev.consultation.scheduledDate)} •{" "}
-                    {ev.consultation.startTime}
-                  </p>
-                  <p className="line-clamp-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed text-foreground">
-                    {ev.content}
-                  </p>
-                </div>
-              ))}
+              {clinicalSummary.recentEvolutions.map((ev) => {
+                const isExpanded = Boolean(expandedEvolutions[ev.id]);
+                return (
+                  <div
+                    key={ev.id}
+                    className="rounded-md border border-border bg-surface px-2.5 py-2 space-y-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedEvolutions((prev) => ({
+                          ...prev,
+                          [ev.id]: !prev[ev.id],
+                        }))
+                      }
+                      aria-expanded={isExpanded}
+                      className="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <span className="font-mono-tabular text-[10px] font-medium text-muted-foreground">
+                        {formatIsoDatePtBr(ev.consultation.scheduledDate)} •{" "}
+                        {ev.consultation.startTime}
+                      </span>
+                      {isExpanded ? (
+                        <ChevronUp
+                          className="h-3 w-3 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ChevronDown
+                          className="h-3 w-3 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                    <p
+                      className={cn(
+                        "whitespace-pre-wrap break-words text-[11px] leading-relaxed text-foreground",
+                        !isExpanded && "line-clamp-2",
+                      )}
+                    >
+                      {ev.content}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : null}

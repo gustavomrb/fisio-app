@@ -259,6 +259,18 @@ function compareEvolutionsDesc(
   );
 }
 
+function isConsultationClinicallyPending(
+  consultation: { id: string; type: string; status: string },
+  assessmentConsultationIds: ReadonlySet<string>,
+  evolutionConsultationIds: ReadonlySet<string>,
+): boolean {
+  if (consultation.status !== "realizada") return false;
+  if (consultation.type === "avaliacao") {
+    return !assessmentConsultationIds.has(consultation.id);
+  }
+  return !evolutionConsultationIds.has(consultation.id);
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const code =
@@ -606,12 +618,13 @@ export async function getPatientMedicalRecord(
 
   const pendingConsultations: PendingClinicalConsultation[] =
     realizedConsultations
-      .filter((c) => {
-        if (c.type === "avaliacao") {
-          return !assessmentByConsultationId.has(c.id);
-        }
-        return !evolutionByConsultationId.has(c.id);
-      })
+      .filter((c) =>
+        isConsultationClinicallyPending(
+          c,
+          assessmentByConsultationId,
+          evolutionByConsultationId,
+        ),
+      )
       .map((c) => ({
         ...c,
         patientId,
@@ -752,14 +765,15 @@ export async function listClinicalSummariesByPatientIds(
   }
 
   for (const c of consultationRows) {
-    if (c.status !== "realizada") continue;
     const summary = result[c.patientId];
     if (!summary) continue;
-    const isPending =
-      c.type === "avaliacao"
-        ? !assessmentConsultationIds.has(c.id)
-        : !evolutionConsultationIds.has(c.id);
-    if (isPending) {
+    if (
+      isConsultationClinicallyPending(
+        c,
+        assessmentConsultationIds,
+        evolutionConsultationIds,
+      )
+    ) {
       summary.pendingCount += 1;
     }
   }
