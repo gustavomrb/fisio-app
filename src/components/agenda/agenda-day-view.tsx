@@ -11,6 +11,7 @@ import {
   Route,
 } from "lucide-react";
 import { updateConsultationStatusAction } from "@/app/actions/consultations";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { Button } from "@/components/ui/button";
 import {
   computeFreeGaps,
@@ -73,6 +74,7 @@ export function AgendaDayView({
   onConsultationUpdated,
 }: AgendaDayViewProps) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [quickError, setQuickError] = React.useState<string | null>(null);
   const weekDates = React.useMemo(
     () => getWeekDates(selectedDate),
     [selectedDate],
@@ -111,12 +113,17 @@ export function AgendaDayView({
     status: ConsultationStatus,
   ) {
     setBusyId(consultation.id);
+    setQuickError(null);
     try {
-      const result = await updateConsultationStatusAction(consultation.id, {
-        status,
-      });
+      const result = await runOnlineMutation(() =>
+        updateConsultationStatusAction(consultation.id, {
+          status,
+        }),
+      );
       if (result.status === "success") {
         onConsultationUpdated(result.consultation);
+      } else {
+        setQuickError(result.message);
       }
     } finally {
       setBusyId(null);
@@ -125,6 +132,14 @@ export function AgendaDayView({
 
   return (
     <div className="space-y-4">
+      {quickError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+        >
+          {quickError}
+        </div>
+      ) : null}
       {/* Pílulas rápidas dos dias da semana */}
       <div
         className="grid grid-cols-7 gap-1.5"
@@ -221,7 +236,7 @@ export function AgendaDayView({
                       onClick={() =>
                         void quickStatus(nextConsultation, "realizada")
                       }
-                      className="h-7 bg-ok text-white hover:opacity-90 text-xs"
+                      className="h-7 bg-ok text-white dark:text-zinc-950 hover:opacity-90 text-xs"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Realizada</span>

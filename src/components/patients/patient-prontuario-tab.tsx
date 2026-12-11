@@ -28,7 +28,14 @@ import { Button } from "@/components/ui/button";
 import { DatePickerInput } from "@/components/ui/date-picker-input";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  loadClinicalDraft,
+  removeClinicalDraft,
+  saveClinicalDraft,
+  type ClinicalDraftScope,
+} from "@/lib/clinical-drafts";
 import { matchesSearchQuery } from "@/lib/clinical-text";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { formatIsoDatePtBr } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
@@ -79,6 +86,9 @@ export function PatientProntuarioTab({
 
   // Inline edit state
   const [editingKey, setEditingKey] = React.useState<string | null>(null);
+  const [editingScope, setEditingScope] =
+    React.useState<ClinicalDraftScope | null>(null);
+  const [editDraftRestored, setEditDraftRestored] = React.useState(false);
   const [editContent, setEditContent] = React.useState("");
   const [editDate, setEditDate] = React.useState("");
   const [isSavingEdit, setIsSavingEdit] = React.useState(false);
@@ -124,22 +134,64 @@ export function PatientProntuarioTab({
   }, [record.entries, filter]);
 
   function startEditAssessment(entryId: string, assessment: ClinicalAssessment) {
+    const scope: ClinicalDraftScope = {
+      kind: "edit",
+      mode: "avaliacao",
+      recordId: assessment.id,
+    };
+    const draft = loadClinicalDraft(scope);
     setEditingKey(entryId);
-    setEditContent(assessment.content);
-    setEditDate(assessment.assessmentDate);
+    setEditingScope(scope);
+    setEditContent(draft ? draft.content : assessment.content);
+    setEditDate(draft?.assessmentDate ?? assessment.assessmentDate);
+    setEditDraftRestored(Boolean(draft));
     setConfirmDeleteKey(null);
     setActionError(null);
   }
 
   function startEditEvolution(entryId: string, evolution: ClinicalEvolution) {
+    const scope: ClinicalDraftScope = {
+      kind: "edit",
+      mode: "evolucao",
+      recordId: evolution.id,
+    };
+    const draft = loadClinicalDraft(scope);
     setEditingKey(entryId);
-    setEditContent(evolution.content);
+    setEditingScope(scope);
+    setEditContent(draft ? draft.content : evolution.content);
+    setEditDraftRestored(Boolean(draft));
     setConfirmDeleteKey(null);
     setActionError(null);
   }
 
+  function handleEditContentChange(nextContent: string) {
+    setEditContent(nextContent);
+    if (editingScope) {
+      saveClinicalDraft(editingScope, {
+        content: nextContent,
+        assessmentDate:
+          editingScope.mode === "avaliacao" ? editDate : undefined,
+      });
+    }
+  }
+
+  function handleEditDateChange(nextDate: string) {
+    setEditDate(nextDate);
+    if (editingScope && editContent.trim()) {
+      saveClinicalDraft(editingScope, {
+        content: editContent,
+        assessmentDate: nextDate,
+      });
+    }
+  }
+
   function cancelEdit() {
+    if (editingScope) {
+      removeClinicalDraft(editingScope);
+    }
     setEditingKey(null);
+    setEditingScope(null);
+    setEditDraftRestored(false);
     setEditContent("");
     setEditDate("");
     setActionError(null);
@@ -150,14 +202,17 @@ export function PatientProntuarioTab({
     setIsSavingEdit(true);
     setActionError(null);
     try {
-      const result = await updateAssessmentAction(id, {
-        assessmentDate: editDate,
-        content: editContent,
-      });
+      const result = await runOnlineMutation(() =>
+        updateAssessmentAction(id, {
+          assessmentDate: editDate,
+          content: editContent,
+        }),
+      );
       if (result.status === "error") {
         setActionError(result.message);
         return;
       }
+      removeClinicalDraft({ kind: "edit", mode: "avaliacao", recordId: id });
       cancelEdit();
       router.refresh();
     } finally {
@@ -170,13 +225,16 @@ export function PatientProntuarioTab({
     setIsSavingEdit(true);
     setActionError(null);
     try {
-      const result = await updateEvolutionAction(id, {
-        content: editContent,
-      });
+      const result = await runOnlineMutation(() =>
+        updateEvolutionAction(id, {
+          content: editContent,
+        }),
+      );
       if (result.status === "error") {
         setActionError(result.message);
         return;
       }
+      removeClinicalDraft({ kind: "edit", mode: "evolucao", recordId: id });
       cancelEdit();
       router.refresh();
     } finally {
@@ -189,10 +247,11 @@ export function PatientProntuarioTab({
     setIsDeletingKey(entry.id);
     setActionError(null);
     try {
-      const result =
+      const result = await runOnlineMutation(() =>
         entry.kind === "assessment"
-          ? await deleteAssessmentAction(entry.assessment.id)
-          : await deleteEvolutionAction(entry.evolution.id);
+          ? deleteAssessmentAction(entry.assessment.id)
+          : deleteEvolutionAction(entry.evolution.id),
+      );
       if (result.status === "error") {
         setActionError(result.message);
         return;
@@ -474,12 +533,12 @@ export function PatientProntuarioTab({
                         <DatePickerInput
                           id={`edit-assessment-date-${assessment.id}`}
                           value={editDate}
-                          onChange={setEditDate}
+                          onChange={handleEditDateChange}
                         />
                       </div>
                       <Textarea
                         value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
+                        onChange={(e) => handleEditContentChange(e.target.value)}
                         onKeyDown={(e) => {
                           if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                             e.preventDefault();
@@ -489,27 +548,36 @@ export function PatientProntuarioTab({
                         rows={4}
                         className="text-sm leading-relaxed"
                       />
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={isSavingEdit}
-                          onClick={cancelEdit}
-                        >
-                          Cancelar
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={isSavingEdit || !editContent.trim()}
-                          onClick={() => void saveEditAssessment(assessment.id)}
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>
-                            {isSavingEdit ? "Salvando..." : "Salvar alterações"}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        {editDraftRestored ? (
+                          <span className="text-[11px] text-consultorio">
+                            Rascunho restaurado localmente
                           </span>
-                        </Button>
+                        ) : (
+                          <span />
+                        )}
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isSavingEdit}
+                            onClick={cancelEdit}
+                          >
+                            Cancelar
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isSavingEdit || !editContent.trim()}
+                            onClick={() => void saveEditAssessment(assessment.id)}
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {isSavingEdit ? "Salvando..." : "Salvar alterações"}
+                            </span>
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -540,7 +608,7 @@ export function PatientProntuarioTab({
                           size="sm"
                           disabled={isDeleting}
                           onClick={() => void confirmDelete(entry)}
-                          className="h-7 bg-danger text-white hover:opacity-90 text-xs"
+                          className="h-7 bg-danger text-white dark:text-zinc-950 hover:opacity-90 text-xs"
                         >
                           {isDeleting ? "Excluindo..." : "Excluir"}
                         </Button>
@@ -615,7 +683,7 @@ export function PatientProntuarioTab({
                   <div className="space-y-2.5">
                     <Textarea
                       value={editContent}
-                      onChange={(e) => setEditContent(e.target.value)}
+                      onChange={(e) => handleEditContentChange(e.target.value)}
                       onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                           e.preventDefault();
@@ -625,27 +693,36 @@ export function PatientProntuarioTab({
                       rows={4}
                       className="text-sm leading-relaxed"
                     />
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={isSavingEdit}
-                        onClick={cancelEdit}
-                      >
-                        Cancelar
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={isSavingEdit || !editContent.trim()}
-                        onClick={() => void saveEditEvolution(evolution.id)}
-                      >
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {isSavingEdit ? "Salvando..." : "Salvar alterações"}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {editDraftRestored ? (
+                        <span className="text-[11px] text-consultorio">
+                          Rascunho restaurado localmente
                         </span>
-                      </Button>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isSavingEdit}
+                          onClick={cancelEdit}
+                        >
+                          Cancelar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isSavingEdit || !editContent.trim()}
+                          onClick={() => void saveEditEvolution(evolution.id)}
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {isSavingEdit ? "Salvando..." : "Salvar alterações"}
+                          </span>
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -676,7 +753,7 @@ export function PatientProntuarioTab({
                         size="sm"
                         disabled={isDeleting}
                         onClick={() => void confirmDelete(entry)}
-                        className="h-7 bg-danger text-white hover:opacity-90 text-xs"
+                        className="h-7 bg-danger text-white dark:text-zinc-950 hover:opacity-90 text-xs"
                       >
                         {isDeleting ? "Excluindo..." : "Excluir"}
                       </Button>

@@ -17,6 +17,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { DatePickerInput } from "@/components/ui/date-picker-input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  findLatestPatientComposerDraft,
+  loadClinicalDraft,
+  removeClinicalDraft,
+  saveClinicalDraft,
+  type ClinicalDraftScope,
+} from "@/lib/clinical-drafts";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { formatIsoDatePtBr } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import type {
@@ -89,12 +97,16 @@ export function ProntuarioComposer({
       : todayIso,
   );
   const [content, setContent] = React.useState("");
+  const [draftStatus, setDraftStatus] = React.useState<
+    "idle" | "restored" | "saved"
+  >("idle");
   const [assessmentExpanded, setAssessmentExpanded] = React.useState(false);
   const [isSaving, setIsSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
 
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const hydratedDraftRef = React.useRef(false);
 
   const isOpen = pendingConsultations.length > 0 || manualOpen;
   const mode: ComposerMode =
@@ -113,8 +125,36 @@ export function ProntuarioComposer({
         setManualOpen(true);
         setManualMode(target.mode);
         setSelectedConsultationId(target.consultationId);
+        const targetDate = target.assessmentDate ?? todayIso;
         if (target.mode === "avaliacao") {
-          setAssessmentDate(target.assessmentDate ?? todayIso);
+          setAssessmentDate(targetDate);
+        }
+        const scope: ClinicalDraftScope | null =
+          target.mode === "avaliacao"
+            ? {
+                kind: "new",
+                mode: "avaliacao",
+                patientId,
+                consultationId: target.consultationId,
+              }
+            : target.consultationId
+              ? {
+                  kind: "new",
+                  mode: "evolucao",
+                  patientId,
+                  consultationId: target.consultationId,
+                }
+              : null;
+        const existing = scope ? loadClinicalDraft(scope) : null;
+        if (existing) {
+          setContent(existing.content);
+          if (target.mode === "avaliacao" && existing.assessmentDate) {
+            setAssessmentDate(existing.assessmentDate);
+          }
+          setDraftStatus("restored");
+        } else {
+          setContent("");
+          setDraftStatus("idle");
         }
         setError(null);
         setFeedback(null);
@@ -127,7 +167,7 @@ export function ProntuarioComposer({
         });
       },
     }),
-    [todayIso],
+    [patientId, todayIso],
   );
 
   // If the previously selected consultation is no longer valid (e.g. after delete/save),
@@ -166,6 +206,142 @@ export function ProntuarioComposer({
     realizedConsultationsWithoutEvolution,
   ]);
 
+  const activeDraftScope: ClinicalDraftScope | null = React.useMemo(() => {
+    if (mode === "avaliacao") {
+      return {
+        kind: "new",
+        mode: "avaliacao",
+        patientId,
+        consultationId: effectiveConsultationId,
+      };
+    }
+    if (!effectiveConsultationId) return null;
+    return {
+      kind: "new",
+      mode: "evolucao",
+      patientId,
+      consultationId: effectiveConsultationId,
+    };
+  }, [mode, patientId, effectiveConsultationId]);
+
+  // Restore any saved localStorage draft for this patient after hydration
+  // (e.g. after reload or signal drop).
+  React.useEffect(() => {
+    if (hydratedDraftRef.current) return;
+    hydratedDraftRef.current = true;
+
+    const latest = findLatestPatientComposerDraft(patientId);
+    if (!latest) return;
+
+    const frame = requestAnimationFrame(() => {
+      if (latest.mode === "evolucao") {
+        const validConsultation =
+          latest.consultationId &&
+          realizedConsultationsWithoutEvolution.some(
+            (c) => c.id === latest.consultationId,
+          );
+        if (!validConsultation) return;
+
+        setManualOpen(true);
+        setManualMode("evolucao");
+        setSelectedConsultationId(latest.consultationId);
+        setContent(latest.draft.content);
+        setDraftStatus("restored");
+        return;
+      }
+
+      const validEvalConsultation =
+        latest.consultationId &&
+        pendingAssessmentConsultations.some(
+          (c) => c.id === latest.consultationId,
+        )
+          ? latest.consultationId
+          : null;
+
+      setManualOpen(true);
+      setManualMode("avaliacao");
+      setSelectedConsultationId(validEvalConsultation);
+      if (latest.draft.assessmentDate) {
+        setAssessmentDate(latest.draft.assessmentDate);
+      }
+      setContent(latest.draft.content);
+      setDraftStatus("restored");
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [
+    patientId,
+    pendingAssessmentConsultations,
+    realizedConsultationsWithoutEvolution,
+  ]);
+
+  function loadDraftForTarget(
+    targetMode: ComposerMode,
+    consultationId: string | null,
+    fallbackDate?: string,
+  ) {
+    const scope: ClinicalDraftScope | null =
+      targetMode === "avaliacao"
+        ? {
+            kind: "new",
+            mode: "avaliacao",
+            patientId,
+            consultationId,
+          }
+        : consultationId
+          ? {
+              kind: "new",
+              mode: "evolucao",
+              patientId,
+              consultationId,
+            }
+          : null;
+    const existing = scope ? loadClinicalDraft(scope) : null;
+    if (existing) {
+      setContent(existing.content);
+      if (targetMode === "avaliacao" && existing.assessmentDate) {
+        setAssessmentDate(existing.assessmentDate);
+      }
+      setDraftStatus("restored");
+    } else {
+      setContent("");
+      if (targetMode === "avaliacao" && fallbackDate) {
+        setAssessmentDate(fallbackDate);
+      }
+      setDraftStatus("idle");
+    }
+  }
+
+  function handleContentChange(nextValue: string) {
+    setContent(nextValue);
+    if (activeDraftScope) {
+      saveClinicalDraft(activeDraftScope, {
+        content: nextValue,
+        assessmentDate: mode === "avaliacao" ? assessmentDate : undefined,
+      });
+      setDraftStatus(nextValue.trim() ? "saved" : "idle");
+    }
+  }
+
+  function handleAssessmentDateChange(nextDate: string) {
+    setAssessmentDate(nextDate);
+    if (activeDraftScope && content.trim()) {
+      saveClinicalDraft(activeDraftScope, {
+        content,
+        assessmentDate: nextDate,
+      });
+    }
+  }
+
+  function discardDraft() {
+    if (activeDraftScope) {
+      removeClinicalDraft(activeDraftScope);
+    }
+    setContent("");
+    setDraftStatus("idle");
+    setError(null);
+  }
+
   function openMode(nextMode: ComposerMode) {
     setManualOpen(true);
     setManualMode(nextMode);
@@ -174,14 +350,19 @@ export function ProntuarioComposer({
 
     if (nextMode === "avaliacao") {
       const pendingEval = pendingAssessmentConsultations[0] ?? null;
-      setSelectedConsultationId(pendingEval ? pendingEval.id : null);
-      setAssessmentDate(pendingEval ? pendingEval.scheduledDate : todayIso);
+      const nextId = pendingEval ? pendingEval.id : null;
+      const nextDate = pendingEval ? pendingEval.scheduledDate : todayIso;
+      setSelectedConsultationId(nextId);
+      setAssessmentDate(nextDate);
+      loadDraftForTarget("avaliacao", nextId, nextDate);
     } else {
       const pendingEvol =
         pendingConsultations.find((c) => c.requiredRecordType === "evolucao") ??
         realizedConsultationsWithoutEvolution[0] ??
         null;
-      setSelectedConsultationId(pendingEvol ? pendingEvol.id : null);
+      const nextId = pendingEvol ? pendingEvol.id : null;
+      setSelectedConsultationId(nextId);
+      loadDraftForTarget("evolucao", nextId);
     }
 
     requestAnimationFrame(() => {
@@ -229,17 +410,23 @@ export function ProntuarioComposer({
 
     try {
       if (mode === "avaliacao") {
-        const result = await createAssessmentAction({
-          patientId,
-          consultationId: effectiveConsultationId,
-          assessmentDate,
-          content: trimmed,
-        });
+        const result = await runOnlineMutation(() =>
+          createAssessmentAction({
+            patientId,
+            consultationId: effectiveConsultationId,
+            assessmentDate,
+            content: trimmed,
+          }),
+        );
         if (result.status === "error") {
           setError(result.message);
           return;
         }
+        if (activeDraftScope) {
+          removeClinicalDraft(activeDraftScope);
+        }
         setContent("");
+        setDraftStatus("idle");
         setFeedback(result.message);
         advanceAfterSave(effectiveConsultationId);
         onSaved();
@@ -250,15 +437,21 @@ export function ProntuarioComposer({
           );
           return;
         }
-        const result = await createEvolutionAction({
-          consultationId: effectiveConsultationId,
-          content: trimmed,
-        });
+        const result = await runOnlineMutation(() =>
+          createEvolutionAction({
+            consultationId: effectiveConsultationId,
+            content: trimmed,
+          }),
+        );
         if (result.status === "error") {
           setError(result.message);
           return;
         }
+        if (activeDraftScope) {
+          removeClinicalDraft(activeDraftScope);
+        }
         setContent("");
+        setDraftStatus("idle");
         setFeedback(result.message);
         advanceAfterSave(effectiveConsultationId);
         onSaved();
@@ -430,7 +623,7 @@ export function ProntuarioComposer({
               <DatePickerInput
                 id="composer-assessment-date"
                 value={assessmentDate}
-                onChange={setAssessmentDate}
+                onChange={handleAssessmentDateChange}
               />
             </div>
 
@@ -450,9 +643,11 @@ export function ProntuarioComposer({
                   const found = pendingAssessmentConsultations.find(
                     (c) => c.id === nextId,
                   );
+                  const fallbackDate = found ? found.scheduledDate : todayIso;
                   if (found) {
                     setAssessmentDate(found.scheduledDate);
                   }
+                  loadDraftForTarget("avaliacao", nextId, fallbackDate);
                 }}
                 className="flex h-9 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
               >
@@ -476,9 +671,11 @@ export function ProntuarioComposer({
             <select
               id="composer-evolution-consultation"
               value={effectiveConsultationId ?? ""}
-              onChange={(e) =>
-                setSelectedConsultationId(e.target.value || null)
-              }
+              onChange={(e) => {
+                const nextId = e.target.value || null;
+                setSelectedConsultationId(nextId);
+                loadDraftForTarget("evolucao", nextId);
+              }}
               className="flex h-9 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             >
               {realizedConsultationsWithoutEvolution.length === 0 ? (
@@ -501,7 +698,7 @@ export function ProntuarioComposer({
           <Textarea
             ref={textareaRef}
             value={content}
-            onChange={(e) => setContent(e.target.value)}
+            onChange={(e) => handleContentChange(e.target.value)}
             onKeyDown={handleKeyDown}
             rows={4}
             placeholder={
@@ -518,13 +715,31 @@ export function ProntuarioComposer({
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-muted-foreground">
-              Pressione{" "}
-              <kbd className="rounded border border-border bg-surface-muted px-1 py-0.5 font-mono text-[10px]">
-                Ctrl+Enter
-              </kbd>{" "}
-              para salvar
-            </span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <span>
+                Pressione{" "}
+                <kbd className="rounded border border-border bg-surface-muted px-1 py-0.5 font-mono text-[10px]">
+                  Ctrl+Enter
+                </kbd>{" "}
+                para salvar
+              </span>
+              {draftStatus !== "idle" ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-consultorio">
+                  <span>
+                    {draftStatus === "restored"
+                      ? "Rascunho restaurado"
+                      : "Rascunho salvo localmente"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={discardDraft}
+                    className="underline hover:text-foreground cursor-pointer"
+                  >
+                    Descartar
+                  </button>
+                </span>
+              ) : null}
+            </div>
             <Button
               type="button"
               size="sm"

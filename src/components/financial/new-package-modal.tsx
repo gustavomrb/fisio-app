@@ -13,6 +13,7 @@ import {
   formatCentsToBrlInput,
   parseBrlInputToCents,
 } from "@/lib/format";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 
 export interface PackagePatientOption {
   id: string;
@@ -92,12 +93,14 @@ export function NewPackageModal({
 
     setSubmitting(true);
     try {
-      const result = await createPackageAction({
-        patientId,
-        totalConsultations: parsedCount,
-        totalPriceCents: parsedCents,
-        referenceDate,
-      });
+      const result = await runOnlineMutation(() =>
+        createPackageAction({
+          patientId,
+          totalConsultations: parsedCount,
+          totalPriceCents: parsedCents,
+          referenceDate,
+        }),
+      );
 
       if (result.status === "error") {
         setError(result.message);

@@ -25,6 +25,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { clearAllClinicalDrafts } from "@/lib/clinical-drafts";
+import {
+  isBrowserOffline,
+  OFFLINE_MUTATION_ERROR_MESSAGE,
+  runOnlineMutation,
+} from "@/lib/offline-mutation";
 
 interface AccountSecurityCardProps {
   userEmail: string;
@@ -33,11 +39,22 @@ interface AccountSecurityCardProps {
 const initialState: ChangePasswordState = { status: "idle" };
 
 export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
+  const [offlineError, setOfflineError] = React.useState<string | null>(null);
   const [state, formAction, isPending] = React.useActionState(
-    changePasswordAction,
+    async (prev: ChangePasswordState, formData: FormData) =>
+      runOnlineMutation(() => changePasswordAction(prev, formData)),
     initialState,
   );
   const formRef = React.useRef<HTMLFormElement>(null);
+
+  function handlePasswordSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (isBrowserOffline()) {
+      event.preventDefault();
+      setOfflineError(OFFLINE_MUTATION_ERROR_MESSAGE);
+      return;
+    }
+    setOfflineError(null);
+  }
 
   React.useEffect(() => {
     if (state.status === "success") {
@@ -63,7 +80,12 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
       </CardHeader>
 
       <CardContent className="space-y-6">
-        <form ref={formRef} action={formAction} className="space-y-4 max-w-md">
+        <form
+          ref={formRef}
+          action={formAction}
+          onSubmit={handlePasswordSubmit}
+          className="space-y-4 max-w-md"
+        >
           <h3 className="text-sm font-medium">Alterar senha</h3>
 
           <div className="space-y-1.5">
@@ -106,7 +128,15 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
             </div>
           </div>
 
-          {state.status === "error" && state.message ? (
+          {offlineError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{offlineError}</span>
+            </div>
+          ) : state.status === "error" && state.message ? (
             <div
               role="alert"
               className="flex items-start gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
@@ -143,14 +173,20 @@ export function AccountSecurityCard({ userEmail }: AccountSecurityCardProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <form action={signOutCurrentDeviceAction}>
+            <form
+              action={signOutCurrentDeviceAction}
+              onSubmit={() => clearAllClinicalDrafts()}
+            >
               <Button type="submit" variant="outline">
                 <LogOut className="h-4 w-4" />
                 <span>Sair</span>
               </Button>
             </form>
 
-            <form action={signOutAllDevicesAction}>
+            <form
+              action={signOutAllDevicesAction}
+              onSubmit={() => clearAllClinicalDrafts()}
+            >
               <Button type="submit" variant="destructive">
                 <ShieldAlert className="h-4 w-4" />
                 <span>Sair de todos os dispositivos</span>

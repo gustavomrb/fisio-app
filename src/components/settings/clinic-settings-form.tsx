@@ -27,6 +27,11 @@ import { Separator } from "@/components/ui/separator";
 import { getClinicInitials } from "@/lib/clinic-identity";
 import { formatCentsToBrlInput } from "@/lib/format";
 import { resizeLogoImageFile } from "@/lib/image-resize";
+import {
+  isBrowserOffline,
+  OFFLINE_MUTATION_ERROR_MESSAGE,
+  runOnlineMutation,
+} from "@/lib/offline-mutation";
 import type { ClinicSettings } from "@/services/settings";
 
 interface ClinicSettingsFormProps {
@@ -45,10 +50,21 @@ function formatHourOption(hour: number): string {
 export function ClinicSettingsForm({
   initialSettings,
 }: ClinicSettingsFormProps) {
+  const [offlineError, setOfflineError] = React.useState<string | null>(null);
   const [state, formAction, isPending] = React.useActionState(
-    updateClinicSettingsAction,
+    async (prev: SettingsActionState, formData: FormData) =>
+      runOnlineMutation(() => updateClinicSettingsAction(prev, formData)),
     INITIAL_STATE,
   );
+
+  function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (isBrowserOffline()) {
+      event.preventDefault();
+      setOfflineError(OFFLINE_MUTATION_ERROR_MESSAGE);
+      return;
+    }
+    setOfflineError(null);
+  }
   const [clinicName, setClinicName] = React.useState(
     initialSettings.clinicName,
   );
@@ -85,7 +101,11 @@ export function ClinicSettingsForm({
   }
 
   return (
-    <form action={formAction} className="space-y-6">
+    <form
+      action={formAction}
+      onSubmit={handleFormSubmit}
+      className="space-y-6"
+    >
       <input type="hidden" name="logoDataUrl" value={logoDataUrl} />
 
       {/* Identidade do Consultório */}
@@ -488,7 +508,14 @@ export function ClinicSettingsForm({
         </CardContent>
       </Card>
 
-      {state.status !== "idle" && state.message ? (
+      {offlineError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+        >
+          {offlineError}
+        </div>
+      ) : state.status !== "idle" && state.message ? (
         <div
           role={state.status === "error" ? "alert" : "status"}
           className={

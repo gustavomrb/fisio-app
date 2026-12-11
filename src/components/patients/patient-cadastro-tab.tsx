@@ -20,6 +20,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  isBrowserOffline,
+  OFFLINE_MUTATION_ERROR_MESSAGE,
+  runOnlineMutation,
+} from "@/lib/offline-mutation";
 import type { Patient } from "@/services/patients";
 
 interface PatientCadastroTabProps {
@@ -29,8 +34,10 @@ interface PatientCadastroTabProps {
 const INITIAL_STATE: PatientActionState = { status: "idle" };
 
 export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
+  const [offlineError, setOfflineError] = React.useState<string | null>(null);
   const boundUpdateAction = React.useMemo(
-    () => updatePatientAction.bind(null, patient.id),
+    () => async (prev: PatientActionState, formData: FormData) =>
+      runOnlineMutation(() => updatePatientAction(patient.id, prev, formData)),
     [patient.id],
   );
   const [state, formAction, isSaving] = React.useActionState(
@@ -42,11 +49,24 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
   const [statusError, setStatusError] = React.useState<string | null>(null);
   const [isTogglingStatus, startStatusTransition] = React.useTransition();
 
+  function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
+    if (isBrowserOffline()) {
+      event.preventDefault();
+      setOfflineError(OFFLINE_MUTATION_ERROR_MESSAGE);
+      return;
+    }
+    setOfflineError(null);
+  }
+
   function handleInactivate() {
     setStatusError(null);
     startStatusTransition(async () => {
-      const result = await inactivatePatientAction(patient.id);
-      if (!result.ok) {
+      const result = await runOnlineMutation(() =>
+        inactivatePatientAction(patient.id),
+      );
+      if ("status" in result && result.status === "error") {
+        setStatusError(result.message);
+      } else if ("ok" in result && !result.ok) {
         setStatusError(result.message ?? "Não foi possível inativar o Paciente.");
       } else {
         setConfirmingInactivate(false);
@@ -57,8 +77,12 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
   function handleReactivate() {
     setStatusError(null);
     startStatusTransition(async () => {
-      const result = await reactivatePatientAction(patient.id);
-      if (!result.ok) {
+      const result = await runOnlineMutation(() =>
+        reactivatePatientAction(patient.id),
+      );
+      if ("status" in result && result.status === "error") {
+        setStatusError(result.message);
+      } else if ("ok" in result && !result.ok) {
         setStatusError(result.message ?? "Não foi possível reativar o Paciente.");
       }
     });
@@ -75,7 +99,7 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={formAction} className="space-y-4">
+          <form action={formAction} onSubmit={handleFormSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="patient-name">Nome completo</Label>
               <Input
@@ -117,7 +141,14 @@ export function PatientCadastroTab({ patient }: PatientCadastroTabProps) {
               />
             </div>
 
-            {state.status !== "idle" && state.message ? (
+            {offlineError ? (
+              <div
+                role="alert"
+                className="rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger"
+              >
+                {offlineError}
+              </div>
+            ) : state.status !== "idle" && state.message ? (
               <div
                 role={state.status === "error" ? "alert" : "status"}
                 className={

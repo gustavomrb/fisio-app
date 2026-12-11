@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatBrazilianPhone, formatCentsToBrl } from "@/lib/format";
 import { formatDayPartsPtBr, formatIsoDatePtBr } from "@/lib/schedule";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { cn } from "@/lib/utils";
 import type {
   Consultation,
@@ -113,17 +114,19 @@ export function ConsultationDetailPanel({
     setError(null);
     setFinancialWarning(null);
     try {
-      const result = await updateConsultationStatusAction(consultation.id, {
-        status: nextStatus,
-        statusNote:
-          nextStatus === "cancelada" || nextStatus === "falta"
-            ? (note ?? null)
-            : null,
-        noShowWaived:
-          nextStatus === "falta"
-            ? (options?.noShowWaived ?? false)
-            : undefined,
-      });
+      const result = await runOnlineMutation(() =>
+        updateConsultationStatusAction(consultation.id, {
+          status: nextStatus,
+          statusNote:
+            nextStatus === "cancelada" || nextStatus === "falta"
+              ? (note ?? null)
+              : null,
+          noShowWaived:
+            nextStatus === "falta"
+              ? (options?.noShowWaived ?? false)
+              : undefined,
+        }),
+      );
       if (result.status === "success") {
         setFinancialWarning(result.consultation.financialWarning ?? null);
         onUpdated(result.consultation);
@@ -146,10 +149,12 @@ export function ConsultationDetailPanel({
     setError(null);
     setFinancialWarning(null);
     try {
-      const result = await cancelConsultationSeriesAction(consultation.id, {
-        scope,
-        statusNote: statusNote.trim() ? statusNote.trim() : null,
-      });
+      const result = await runOnlineMutation(() =>
+        cancelConsultationSeriesAction(consultation.id, {
+          scope,
+          statusNote: statusNote.trim() ? statusNote.trim() : null,
+        }),
+      );
       if (result.status === "success") {
         setFinancialWarning(result.consultation.financialWarning ?? null);
         setConfirmCancelScope(false);
@@ -391,7 +396,7 @@ export function ConsultationDetailPanel({
                 size="sm"
                 disabled={pendingStatus !== null}
                 onClick={() => void applyScopedCancel("this_and_following")}
-                className="flex-1 bg-danger text-white hover:opacity-90 text-xs"
+                className="flex-1 bg-danger text-white dark:text-zinc-950 hover:opacity-90 text-xs"
               >
                 Esta e as próximas
               </Button>

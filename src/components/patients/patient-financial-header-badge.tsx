@@ -7,6 +7,7 @@ import { Check, CheckCircle2, Package, Wallet, X } from "lucide-react";
 import { markChargePaidAction } from "@/app/actions/financial";
 import { Button } from "@/components/ui/button";
 import { formatCentsToBrl } from "@/lib/format";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { formatIsoDatePtBr } from "@/lib/schedule";
 import type { Charge, PatientPackage } from "@/services/financial";
 
@@ -56,7 +57,9 @@ export function PatientFinancialHeaderBadge({
     setPayingId(chargeId);
     setError(null);
     try {
-      const result = await markChargePaidAction(chargeId);
+      const result = await runOnlineMutation(() =>
+        markChargePaidAction(chargeId),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;

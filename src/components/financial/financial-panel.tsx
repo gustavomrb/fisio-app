@@ -35,6 +35,7 @@ import {
   NEW_PACKAGE_EVENT,
   parseIsoYearMonth,
 } from "@/lib/schedule";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { cn } from "@/lib/utils";
 import type {
   ChargeStatusFilter,
@@ -217,9 +218,8 @@ export function FinancialPanel({
     setError(null);
     setFeedback(null);
     try {
-      const result = await markChargePaidAction(
-        chargeId,
-        paidAt ? { paidAt } : undefined,
+      const result = await runOnlineMutation(() =>
+        markChargePaidAction(chargeId, paidAt ? { paidAt } : undefined),
       );
       if (result.status === "error") {
         setError(result.message);
@@ -238,7 +238,9 @@ export function FinancialPanel({
     setError(null);
     setFeedback(null);
     try {
-      const result = await revertChargeToPendingAction(chargeId);
+      const result = await runOnlineMutation(() =>
+        revertChargeToPendingAction(chargeId),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;

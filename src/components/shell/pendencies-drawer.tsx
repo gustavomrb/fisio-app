@@ -16,6 +16,7 @@ import { markChargePaidAction } from "@/app/actions/financial";
 import { Button } from "@/components/ui/button";
 import { formatCentsToBrl } from "@/lib/format";
 import { formatIsoDatePtBr } from "@/lib/schedule";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { cn } from "@/lib/utils";
 import type { GlobalPendenciesSummary } from "@/services/pendencies";
 
@@ -54,7 +55,9 @@ export function PendenciesDrawer({
     setPayingChargeId(chargeId);
     setError(null);
     try {
-      const result = await markChargePaidAction(chargeId);
+      const result = await runOnlineMutation(() =>
+        markChargePaidAction(chargeId),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;

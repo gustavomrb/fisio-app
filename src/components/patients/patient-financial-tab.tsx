@@ -27,6 +27,7 @@ import {
   parseBrlInputToCents,
 } from "@/lib/format";
 import { formatIsoDatePtBr } from "@/lib/schedule";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { cn } from "@/lib/utils";
 import type {
   ChargeStatus,
@@ -118,12 +119,14 @@ export function PatientFinancialTab({
 
     setCreatingPackage(true);
     try {
-      const result = await createPackageAction({
-        patientId: overview.patientId,
-        totalConsultations: parsedCount,
-        totalPriceCents: parsedCents,
-        referenceDate,
-      });
+      const result = await runOnlineMutation(() =>
+        createPackageAction({
+          patientId: overview.patientId,
+          totalConsultations: parsedCount,
+          totalPriceCents: parsedCents,
+          referenceDate,
+        }),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -165,10 +168,12 @@ export function PatientFinancialTab({
 
     setSubmittingCancel(true);
     try {
-      const result = await cancelPackageAction(pkgId, {
-        chargeAction: cancelChargeAction,
-        adjustedAmountCents,
-      });
+      const result = await runOnlineMutation(() =>
+        cancelPackageAction(pkgId, {
+          chargeAction: cancelChargeAction,
+          adjustedAmountCents,
+        }),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -186,7 +191,9 @@ export function PatientFinancialTab({
     setError(null);
     setFeedback(null);
     try {
-      const result = await markChargePaidAction(chargeId, { paidAt });
+      const result = await runOnlineMutation(() =>
+        markChargePaidAction(chargeId, { paidAt }),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -204,7 +211,9 @@ export function PatientFinancialTab({
     setError(null);
     setFeedback(null);
     try {
-      const result = await revertChargeToPendingAction(chargeId);
+      const result = await runOnlineMutation(() =>
+        revertChargeToPendingAction(chargeId),
+      );
       if (result.status === "error") {
         setError(result.message);
         return;
@@ -503,7 +512,7 @@ export function PatientFinancialTab({
                           size="sm"
                           disabled={submittingCancel}
                           onClick={() => void handleConfirmCancelPackage(pkg.id)}
-                          className="h-7 bg-danger text-white hover:opacity-90 text-xs"
+                          className="h-7 bg-danger text-white dark:text-zinc-950 hover:opacity-90 text-xs"
                         >
                           {submittingCancel
                             ? "Cancelando..."

@@ -17,8 +17,11 @@ import {
 import { useTheme } from "next-themes";
 import { signOutCurrentDeviceAction } from "@/app/actions/auth";
 import { updateThemePreferenceAction } from "@/app/actions/settings";
+import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { PendenciesDrawer } from "@/components/shell/pendencies-drawer";
 import { useMounted } from "@/hooks/use-mounted";
+import { clearAllClinicalDrafts } from "@/lib/clinical-drafts";
+import { isBrowserOffline } from "@/lib/offline-mutation";
 import {
   getClinicInitials,
   type ThemePreference,
@@ -138,7 +141,11 @@ export function AppShell({
     const nextTheme: ThemePreference = isDark ? "light" : "dark";
     syncedThemeRef.current = nextTheme;
     setTheme(nextTheme);
-    void updateThemePreferenceAction(nextTheme);
+    if (!isBrowserOffline()) {
+      void updateThemePreferenceAction(nextTheme).catch(() => {
+        // Theme is already applied locally; ignore transient network errors.
+      });
+    }
   }
 
   return (
@@ -226,7 +233,10 @@ export function AppShell({
             <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
           </Link>
 
-          <form action={signOutCurrentDeviceAction}>
+          <form
+            action={signOutCurrentDeviceAction}
+            onSubmit={() => clearAllClinicalDrafts()}
+          >
             <button
               type="submit"
               title={`Sair (${userEmail})`}
@@ -339,7 +349,7 @@ export function AppShell({
                 aria-hidden="true"
               />
               {pendencies.totalCount > 0 ? (
-                <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-warn px-1 font-mono-tabular text-[10px] font-semibold leading-4 text-white">
+                <span className="absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-warn px-1 font-mono-tabular text-[10px] font-semibold leading-4 text-white dark:text-zinc-950">
                   {pendencies.totalCount > 99 ? "99+" : pendencies.totalCount}
                 </span>
               ) : null}
@@ -378,14 +388,16 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-5 pb-24 md:px-6 md:py-6 md:pb-8 print:p-0">
+        <OfflineBanner />
+
+        <main className="flex-1 px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:py-6 md:pb-8 print:p-0">
           <div className="mx-auto w-full max-w-5xl print:max-w-none">{children}</div>
         </main>
 
         {/* Mobile Fixed Bottom Navigation (3 core tabs, no FAB) */}
         <nav
           aria-label="Navegação inferior"
-          className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-3 border-t border-border bg-surface md:hidden print:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 grid min-h-16 grid-cols-3 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
         >
           {PRIMARY_NAV.map(({ href, label, icon: Icon }) => {
             const active = pathname.startsWith(href);

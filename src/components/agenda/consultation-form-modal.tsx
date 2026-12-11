@@ -36,6 +36,7 @@ import {
   formatIsoDatePtBr,
   getWeekdayIndexMondayFirst,
 } from "@/lib/schedule";
+import { runOnlineMutation } from "@/lib/offline-mutation";
 import { cn } from "@/lib/utils";
 import type {
   Consultation,
@@ -482,7 +483,9 @@ function ConsultationFormModalInner({
 
     setLoadingPreview(true);
     try {
-      const result = await previewWeeklyRecurrenceAction(payload);
+      const result = await runOnlineMutation(() =>
+        previewWeeklyRecurrenceAction(payload),
+      );
       if (result.status === "success") {
         setRecurrencePreview(result.preview);
         if (result.preview.totalOccurrences === 0) {
@@ -506,10 +509,12 @@ function ConsultationFormModalInner({
 
     setSubmitting(true);
     try {
-      const result = await createWeeklyRecurrenceAction({
-        ...payload,
-        allowConflict,
-      });
+      const result = await runOnlineMutation(() =>
+        createWeeklyRecurrenceAction({
+          ...payload,
+          allowConflict,
+        }),
+      );
       if (result.status === "success") {
         const first = result.consultations[0];
         if (first) {
@@ -519,7 +524,9 @@ function ConsultationFormModalInner({
       } else if (result.status === "conflict") {
         setErrorMessage(result.message);
         // Refresh preview so user sees the latest conflicts inline
-        const refreshed = await previewWeeklyRecurrenceAction(payload);
+        const refreshed = await runOnlineMutation(() =>
+          previewWeeklyRecurrenceAction(payload),
+        );
         if (refreshed.status === "success") {
           setRecurrencePreview(refreshed.preview);
         }
@@ -565,43 +572,46 @@ function ConsultationFormModalInner({
     try {
       let result;
       if (modalState.open && modalState.mode === "create") {
-        result = await createConsultationAction({
-          patientId,
-          type,
-          modality,
-          scheduledDate,
-          startTime,
-          durationMinutes: parsedDuration,
-          addressOverride: modality === "domicilio" ? addressOverride : null,
-          packageId: resolvedPackageId,
-          priceCents: parsedPriceCents,
-          allowConflict,
-        });
+        result = await runOnlineMutation(() =>
+          createConsultationAction({
+            patientId,
+            type,
+            modality,
+            scheduledDate,
+            startTime,
+            durationMinutes: parsedDuration,
+            addressOverride: modality === "domicilio" ? addressOverride : null,
+            packageId: resolvedPackageId,
+            priceCents: parsedPriceCents,
+            allowConflict,
+          }),
+        );
       } else if (modalState.open && modalState.mode === "reschedule") {
-        result = await rescheduleConsultationAction(
-          modalState.consultation.id,
-          {
+        result = await runOnlineMutation(() =>
+          rescheduleConsultationAction(modalState.consultation.id, {
             scheduledDate,
             startTime,
             durationMinutes: parsedDuration,
             allowConflict,
             scope: isRecurringEdit ? editScope : "single",
-          },
+          }),
         );
       } else if (modalState.open && modalState.mode === "edit") {
-        result = await updateConsultationAction(modalState.consultation.id, {
-          patientId,
-          type,
-          modality,
-          scheduledDate,
-          startTime,
-          durationMinutes: parsedDuration,
-          addressOverride: modality === "domicilio" ? addressOverride : null,
-          packageId: resolvedPackageId,
-          priceCents: parsedPriceCents,
-          allowConflict,
-          scope: isRecurringEdit ? editScope : "single",
-        });
+        result = await runOnlineMutation(() =>
+          updateConsultationAction(modalState.consultation.id, {
+            patientId,
+            type,
+            modality,
+            scheduledDate,
+            startTime,
+            durationMinutes: parsedDuration,
+            addressOverride: modality === "domicilio" ? addressOverride : null,
+            packageId: resolvedPackageId,
+            priceCents: parsedPriceCents,
+            allowConflict,
+            scope: isRecurringEdit ? editScope : "single",
+          }),
+        );
       } else {
         return;
       }
@@ -1128,7 +1138,7 @@ function ConsultationFormModalInner({
                   size="sm"
                   disabled={submitting}
                   onClick={() => void submitForm(true)}
-                  className="bg-danger text-white hover:opacity-90"
+                  className="bg-danger text-white dark:text-zinc-950 hover:opacity-90"
                 >
                   {submitting
                     ? "Confirmando..."
@@ -1176,7 +1186,7 @@ function ConsultationFormModalInner({
                     submitting || recurrencePreview.totalOccurrences === 0
                   }
                   onClick={() => void submitRecurrence(true)}
-                  className="bg-danger text-white hover:opacity-90"
+                  className="bg-danger text-white dark:text-zinc-950 hover:opacity-90"
                 >
                   {submitting
                     ? "Agendando..."
