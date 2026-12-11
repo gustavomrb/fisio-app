@@ -7,7 +7,6 @@ import {
   gte,
   inArray,
   lte,
-  ne,
   notInArray,
   type SQL,
 } from "drizzle-orm";
@@ -177,65 +176,12 @@ function queryConsultationsWithPatient(db: ReturnType<typeof getDb>) {
 export async function findConflictingConsultations(
   params: ConsultationSlot & { excludeConsultationId?: string },
 ): Promise<ConsultationConflictItem[]> {
-  const db = getDb();
-  const candidateDates = [
-    addDays(params.scheduledDate, -1),
-    params.scheduledDate,
-    addDays(params.scheduledDate, 1),
-  ];
-
-  const conditions: SQL[] = [
-    inArray(schema.consultations.scheduledDate, candidateDates),
-    inArray(schema.consultations.status, BLOCKING_STATUSES),
-  ];
-  if (params.excludeConsultationId) {
-    conditions.push(ne(schema.consultations.id, params.excludeConsultationId));
-  }
-
-  const rows = await queryConsultationsWithPatient(db)
-    .where(and(...conditions))
-    .orderBy(
-      asc(schema.consultations.scheduledDate),
-      asc(schema.consultations.startTime),
-      asc(schema.consultations.createdAt),
-    );
-
-  const target = toAbsoluteInterval(params);
-
-  const conflicts: ConsultationConflictItem[] = [];
-  for (const row of rows) {
-    const existing = toAbsoluteInterval({
-      scheduledDate: row.consultation.scheduledDate,
-      startTime: row.consultation.startTime,
-      durationMinutes: row.consultation.durationMinutes,
-    });
-    if (target.start < existing.end && existing.start < target.end) {
-      conflicts.push({
-        id: row.consultation.id,
-        patientId: row.consultation.patientId,
-        patientName: row.patient.name,
-        type:
-          row.consultation.type === "avaliacao"
-            ? "avaliacao"
-            : "acompanhamento",
-        modality:
-          row.consultation.modality === "domicilio"
-            ? "domicilio"
-            : "consultorio",
-        status:
-          row.consultation.status === "realizada" ? "realizada" : "agendada",
-        scheduledDate: row.consultation.scheduledDate,
-        startTime: row.consultation.startTime,
-        endTime: computeEndTime(
-          row.consultation.startTime,
-          row.consultation.durationMinutes,
-        ),
-        durationMinutes: row.consultation.durationMinutes,
-      });
-    }
-  }
-
-  return conflicts;
+  const [conflicts] = await findConflictsForSlots([params], {
+    excludeConsultationIds: params.excludeConsultationId
+      ? [params.excludeConsultationId]
+      : undefined,
+  });
+  return conflicts ?? [];
 }
 
 export async function findConflictsForSlots(
@@ -353,7 +299,7 @@ interface JoinedConsultationRow {
   patient: typeof schema.patients.$inferSelect;
 }
 
-function mapConsultationRow(
+export function mapConsultationRow(
   row: JoinedConsultationRow,
   clinicAddress: string | null,
 ): Consultation {

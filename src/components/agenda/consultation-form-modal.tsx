@@ -533,7 +533,7 @@ function ConsultationFormModalInner({
           {isCreate ? (
             <div
               role="group"
-              aria-label="Tipo de agendamento"
+              aria-label="Modo de criação de Consulta"
               className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-muted p-1"
             >
               <button

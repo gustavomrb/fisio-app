@@ -74,6 +74,20 @@ export type RecurrenceMutationResult =
       message: string;
     };
 
+function formatActionErrorMessage(
+  error: unknown,
+  fallback: string,
+  zodFallback = "Verifique os dados informados.",
+): string {
+  if (error instanceof ZodError) {
+    return error.issues[0]?.message ?? zodFallback;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return fallback;
+}
+
 function handleConsultationError(
   error: unknown,
   fallback: string,
@@ -93,19 +107,10 @@ function handleConsultationError(
       message: error.message,
     };
   }
-  if (error instanceof ZodError) {
-    return {
-      status: "error",
-      message: error.issues[0]?.message ?? "Verifique os dados informados.",
-    };
-  }
-  if (error instanceof Error) {
-    return {
-      status: "error",
-      message: error.message,
-    };
-  }
-  return { status: "error", message: fallback };
+  return {
+    status: "error",
+    message: formatActionErrorMessage(error, fallback),
+  };
 }
 
 function revalidateConsultationPaths(patientId: string) {
@@ -146,9 +151,11 @@ export async function updateConsultationAction(
       consultation: result.consultation,
       affectedCount: result.affectedCount,
       message:
-        result.affectedCount > 1
-          ? `${result.affectedCount} Consultas atualizadas com sucesso.`
-          : "Consulta atualizada com sucesso.",
+        result.affectedCount === 0
+          ? "Nenhuma Consulta agendada a partir desta data para atualizar."
+          : result.affectedCount > 1
+            ? `${result.affectedCount} Consultas atualizadas com sucesso.`
+            : "Consulta atualizada com sucesso.",
     };
   } catch (error) {
     return handleConsultationError(
@@ -172,9 +179,11 @@ export async function rescheduleConsultationAction(
       consultation: result.consultation,
       affectedCount: result.affectedCount,
       message:
-        result.affectedCount > 1
-          ? `${result.affectedCount} Consultas remarcadas com sucesso.`
-          : "Consulta remarcada com sucesso.",
+        result.affectedCount === 0
+          ? "Nenhuma Consulta agendada a partir desta data para remarcar."
+          : result.affectedCount > 1
+            ? `${result.affectedCount} Consultas remarcadas com sucesso.`
+            : "Consulta remarcada com sucesso.",
     };
   } catch (error) {
     return handleConsultationError(
@@ -220,9 +229,11 @@ export async function cancelConsultationSeriesAction(
       consultation: result.consultation,
       affectedCount: result.affectedCount,
       message:
-        result.affectedCount > 1
-          ? `${result.affectedCount} Consultas canceladas.`
-          : "Consulta cancelada.",
+        result.affectedCount === 0
+          ? "Nenhuma Consulta agendada a partir desta data para cancelar."
+          : result.affectedCount > 1
+            ? `${result.affectedCount} Consultas canceladas.`
+            : "Consulta cancelada.",
     };
   } catch (error) {
     return handleConsultationError(
@@ -241,18 +252,13 @@ export async function previewWeeklyRecurrenceAction(
     const preview = await previewWeeklyRecurrence(input);
     return { status: "success", preview };
   } catch (error) {
-    if (error instanceof ZodError) {
-      return {
-        status: "error",
-        message: error.issues[0]?.message ?? "Verifique os dados da Recorrência.",
-      };
-    }
-    if (error instanceof Error) {
-      return { status: "error", message: error.message };
-    }
     return {
       status: "error",
-      message: "Não foi possível gerar a prévia da Recorrência.",
+      message: formatActionErrorMessage(
+        error,
+        "Não foi possível gerar a prévia da Recorrência.",
+        "Verifique os dados da Recorrência.",
+      ),
     };
   }
 }
@@ -280,18 +286,13 @@ export async function createWeeklyRecurrenceAction(
         message: error.message,
       };
     }
-    if (error instanceof ZodError) {
-      return {
-        status: "error",
-        message: error.issues[0]?.message ?? "Verifique os dados da Recorrência.",
-      };
-    }
-    if (error instanceof Error) {
-      return { status: "error", message: error.message };
-    }
     return {
       status: "error",
-      message: "Não foi possível criar a Recorrência.",
+      message: formatActionErrorMessage(
+        error,
+        "Não foi possível criar a Recorrência.",
+        "Verifique os dados da Recorrência.",
+      ),
     };
   }
 }

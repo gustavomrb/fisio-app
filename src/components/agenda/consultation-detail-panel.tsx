@@ -25,6 +25,7 @@ import type {
   Consultation,
   ConsultationStatus,
 } from "@/services/consultations";
+import type { RecurrenceScope } from "@/services/recurrences";
 import {
   CONSULTATION_STATUS_LABELS,
   CONSULTATION_TYPE_LABELS,
@@ -65,7 +66,6 @@ export function ConsultationDetailPanel({
     consultation.statusNote ?? "",
   );
   const [confirmCancelScope, setConfirmCancelScope] = React.useState(false);
-  const [feedback, setFeedback] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const dayParts = formatDayPartsPtBr(consultation.scheduledDate);
@@ -88,13 +88,11 @@ export function ConsultationDetailPanel({
     ) {
       setConfirmCancelScope(true);
       setError(null);
-      setFeedback(null);
       return;
     }
 
     setPendingStatus(nextStatus);
     setError(null);
-    setFeedback(null);
     try {
       const result = await updateConsultationStatusAction(consultation.id, {
         status: nextStatus,
@@ -119,10 +117,9 @@ export function ConsultationDetailPanel({
     }
   }
 
-  async function applyScopedCancel(scope: "single" | "this_and_following") {
+  async function applyScopedCancel(scope: RecurrenceScope) {
     setPendingStatus("cancelada");
     setError(null);
-    setFeedback(null);
     try {
       const result = await cancelConsultationSeriesAction(consultation.id, {
         scope,
@@ -131,9 +128,6 @@ export function ConsultationDetailPanel({
       if (result.status === "success") {
         setConfirmCancelScope(false);
         setNoteTarget("cancelada");
-        if (result.message) {
-          setFeedback(result.message);
-        }
         onUpdated(result.consultation);
       } else {
         setError(result.message);
@@ -378,10 +372,6 @@ export function ConsultationDetailPanel({
               </Button>
             </div>
           </div>
-        ) : null}
-
-        {feedback ? (
-          <p className="text-xs font-medium text-ok">{feedback}</p>
         ) : null}
 
         {error ? (

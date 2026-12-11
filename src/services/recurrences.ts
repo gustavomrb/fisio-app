@@ -21,6 +21,7 @@ import {
   findConflictsForSlots,
   getConsultationById,
   isoDateSchema,
+  mapConsultationRow,
   rescheduleConsultation,
   rescheduleConsultationSchema,
   startTimeSchema,
@@ -258,6 +259,65 @@ export function materializeWeeklyOccurrences(params: {
   return result;
 }
 
+async function assertNoSeriesConflicts(
+  slots: ReadonlyArray<MaterializedOccurrenceSlot>,
+  excludeConsultationIds?: string[],
+): Promise<void> {
+  const conflictsBySlot = await findConflictsForSlots(slots, {
+    excludeConsultationIds,
+  });
+  const conflictingOccurrences: RecurrencePreviewOccurrence[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    const slotConflicts = conflictsBySlot[i] ?? [];
+    if (slotConflicts.length > 0) {
+      conflictingOccurrences.push({
+        scheduledDate: slots[i].scheduledDate,
+        weekday: slots[i].weekday,
+        startTime: slots[i].startTime,
+        endTime: slots[i].endTime,
+        durationMinutes: slots[i].durationMinutes,
+        conflicts: slotConflicts,
+      });
+    }
+  }
+  if (conflictingOccurrences.length > 0) {
+    throw new RecurrenceConflictError(conflictingOccurrences);
+  }
+}
+
+function buildSeriesPlannedSlots(
+  anchor: Consultation,
+  targetRows: ReadonlyArray<typeof schema.consultations.$inferSelect>,
+  next: {
+    scheduledDate: string;
+    startTime: string;
+    durationMinutes: number;
+  },
+) {
+  const dayDelta =
+    isoDateToDayNumber(next.scheduledDate) -
+    isoDateToDayNumber(anchor.scheduledDate);
+  const timeChanged = next.startTime !== anchor.startTime;
+  const durationChanged = next.durationMinutes !== anchor.durationMinutes;
+
+  return targetRows.map((row) => {
+    const scheduledDate =
+      dayDelta !== 0 ? addDays(row.scheduledDate, dayDelta) : row.scheduledDate;
+    const startTime = timeChanged ? next.startTime : row.startTime;
+    const durationMinutes = durationChanged
+      ? next.durationMinutes
+      : row.durationMinutes;
+    return {
+      id: row.id,
+      scheduledDate,
+      weekday: getWeekdayIndexMondayFirst(scheduledDate),
+      startTime,
+      endTime: computeEndTime(startTime, durationMinutes),
+      durationMinutes,
+    };
+  });
+}
+
 export async function previewWeeklyRecurrence(
   input: WeeklyRecurrenceInput,
 ): Promise<RecurrencePreviewResult> {
@@ -328,28 +388,11 @@ export async function createWeeklyRecurrence(
   }
 
   if (!parsed.allowConflict) {
-    const conflictsBySlot = await findConflictsForSlots(slots);
-    const conflictingOccurrences: RecurrencePreviewOccurrence[] = [];
-    for (let i = 0; i < slots.length; i++) {
-      const slotConflicts = conflictsBySlot[i] ?? [];
-      if (slotConflicts.length > 0) {
-        conflictingOccurrences.push({
-          ...slots[i],
-          conflicts: slotConflicts,
-        });
-      }
-    }
-    if (conflictingOccurrences.length > 0) {
-      throw new RecurrenceConflictError(conflictingOccurrences);
-    }
+    await assertNoSeriesConflicts(slots);
   }
 
   const addressOverride =
     parsed.modality === "domicilio" ? parsed.addressOverride : null;
-  const effectiveAddress =
-    parsed.modality === "consultorio"
-      ? settings.clinicAddress
-      : (addressOverride ?? patient.address ?? null);
 
   const recurrenceId = crypto.randomUUID();
 
@@ -399,27 +442,9 @@ export async function createWeeklyRecurrence(
     },
   );
 
-  const consultations: Consultation[] = createdConsultations.map((row) => ({
-    id: row.id,
-    patientId: row.patientId,
-    recurrenceId: row.recurrenceId ?? null,
-    patientName: patient.name,
-    patientPhone: patient.phone,
-    patientAddress: patient.address,
-    patientStatus: patient.status === "inativo" ? "inativo" : "ativo",
-    type: parsed.type,
-    modality: parsed.modality,
-    status: "agendada",
-    scheduledDate: row.scheduledDate,
-    startTime: row.startTime,
-    endTime: computeEndTime(row.startTime, row.durationMinutes),
-    durationMinutes: row.durationMinutes,
-    addressOverride,
-    effectiveAddress,
-    statusNote: null,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  }));
+  const consultations: Consultation[] = createdConsultations.map((row) =>
+    mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
+  );
 
   return {
     recurrence: {
@@ -533,6 +558,9 @@ export async function cancelConsultationSeries(
       .limit(1),
   ]);
   const patient = patientRows[0];
+  if (!patient) {
+    throw new Error("Paciente não encontrado.");
+  }
 
   const updatedRows = await db.transaction(async (tx) => {
     return tx
@@ -552,38 +580,9 @@ export async function cancelConsultationSeries(
   for (const rowId of targetIds) {
     const row = updatedMap.get(rowId);
     if (!row) continue;
-    const type: ConsultationType =
-      row.type === "avaliacao" ? "avaliacao" : "acompanhamento";
-    const modality: ConsultationModality =
-      row.modality === "domicilio" ? "domicilio" : "consultorio";
-    const addressOverride = modality === "domicilio" ? row.addressOverride : null;
-    const effectiveAddress =
-      modality === "consultorio"
-        ? settings.clinicAddress
-        : (addressOverride ?? patient?.address ?? null);
-
-    affectedConsultations.push({
-      id: row.id,
-      patientId: row.patientId,
-      recurrenceId: row.recurrenceId ?? null,
-      patientName: patient?.name ?? anchor.patientName,
-      patientPhone: patient?.phone ?? anchor.patientPhone,
-      patientAddress: patient?.address ?? anchor.patientAddress,
-      patientStatus:
-        patient?.status === "inativo" ? "inativo" : anchor.patientStatus,
-      type,
-      modality,
-      status: "cancelada",
-      scheduledDate: row.scheduledDate,
-      startTime: row.startTime,
-      endTime: computeEndTime(row.startTime, row.durationMinutes),
-      durationMinutes: row.durationMinutes,
-      addressOverride,
-      effectiveAddress,
-      statusNote: row.statusNote,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    });
+    affectedConsultations.push(
+      mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
+    );
   }
 
   const updatedAnchor =
@@ -612,50 +611,6 @@ export const rescheduleConsultationSeriesSchema =
 export type RescheduleConsultationSeriesInput = z.input<
   typeof rescheduleConsultationSeriesSchema
 >;
-
-function mapUpdatedRowToConsultation(
-  row: typeof schema.consultations.$inferSelect,
-  patient: typeof schema.patients.$inferSelect,
-  clinicAddress: string | null,
-): Consultation {
-  const type: ConsultationType =
-    row.type === "avaliacao" ? "avaliacao" : "acompanhamento";
-  const modality: ConsultationModality =
-    row.modality === "domicilio" ? "domicilio" : "consultorio";
-  const addressOverride = modality === "domicilio" ? row.addressOverride : null;
-  const effectiveAddress =
-    modality === "consultorio"
-      ? clinicAddress
-      : (addressOverride ?? patient.address ?? null);
-  const status =
-    row.status === "realizada" ||
-    row.status === "cancelada" ||
-    row.status === "falta"
-      ? row.status
-      : "agendada";
-
-  return {
-    id: row.id,
-    patientId: row.patientId,
-    recurrenceId: row.recurrenceId ?? null,
-    patientName: patient.name,
-    patientPhone: patient.phone,
-    patientAddress: patient.address,
-    patientStatus: patient.status === "inativo" ? "inativo" : "ativo",
-    type,
-    modality,
-    status,
-    scheduledDate: row.scheduledDate,
-    startTime: row.startTime,
-    endTime: computeEndTime(row.startTime, row.durationMinutes),
-    durationMinutes: row.durationMinutes,
-    addressOverride,
-    effectiveAddress,
-    statusNote: row.statusNote,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
 
 export async function updateConsultationSeries(
   id: string,
@@ -704,52 +659,19 @@ export async function updateConsultationSeries(
     };
   }
 
-  const dayDelta =
-    isoDateToDayNumber(parsed.scheduledDate) -
-    isoDateToDayNumber(anchor.scheduledDate);
-  const timeChanged = parsed.startTime !== anchor.startTime;
-  const durationChanged = parsed.durationMinutes !== anchor.durationMinutes;
   const addressOverride =
     parsed.modality === "domicilio" ? parsed.addressOverride : null;
-
-  const planned = targetRows.map((row) => {
-    const scheduledDate =
-      dayDelta !== 0 ? addDays(row.scheduledDate, dayDelta) : row.scheduledDate;
-    const startTime = timeChanged ? parsed.startTime : row.startTime;
-    const durationMinutes = durationChanged
-      ? parsed.durationMinutes
-      : row.durationMinutes;
-    return {
-      id: row.id,
-      scheduledDate,
-      weekday: getWeekdayIndexMondayFirst(scheduledDate),
-      startTime,
-      endTime: computeEndTime(startTime, durationMinutes),
-      durationMinutes,
-    };
+  const planned = buildSeriesPlannedSlots(anchor, targetRows, {
+    scheduledDate: parsed.scheduledDate,
+    startTime: parsed.startTime,
+    durationMinutes: parsed.durationMinutes,
   });
 
   if (!parsed.allowConflict) {
-    const conflictsBySlot = await findConflictsForSlots(planned, {
-      excludeConsultationIds: planned.map((p) => p.id),
-    });
-    const conflictingOccurrences: RecurrencePreviewOccurrence[] = [];
-    for (let i = 0; i < planned.length; i++) {
-      const slotConflicts = conflictsBySlot[i] ?? [];
-      if (slotConflicts.length > 0) {
-        conflictingOccurrences.push({
-          scheduledDate: planned[i].scheduledDate,
-          weekday: planned[i].weekday,
-          startTime: planned[i].startTime,
-          endTime: planned[i].endTime,
-          durationMinutes: planned[i].durationMinutes,
-          conflicts: slotConflicts,
-        });
-      }
-    }
-    if (conflictingOccurrences.length > 0) {
-      throw new RecurrenceConflictError(conflictingOccurrences);
-    }
+    await assertNoSeriesConflicts(
+      planned,
+      planned.map((p) => p.id),
+    );
   }
 
   const now = new Date();
@@ -778,7 +700,7 @@ export async function updateConsultationSeries(
   });
 
   const affectedConsultations = updatedRows.map((row) =>
-    mapUpdatedRowToConsultation(row, patient, settings.clinicAddress),
+    mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
   );
   const updatedAnchor =
     affectedConsultations.find((c) => c.id === anchor.id) ?? anchor;
@@ -837,51 +759,17 @@ export async function rescheduleConsultationSeries(
     };
   }
 
-  const dayDelta =
-    isoDateToDayNumber(parsed.scheduledDate) -
-    isoDateToDayNumber(anchor.scheduledDate);
-  const timeChanged = parsed.startTime !== anchor.startTime;
-  const nextAnchorDuration = parsed.durationMinutes ?? anchor.durationMinutes;
-  const durationChanged = nextAnchorDuration !== anchor.durationMinutes;
-
-  const planned = targetRows.map((row) => {
-    const scheduledDate =
-      dayDelta !== 0 ? addDays(row.scheduledDate, dayDelta) : row.scheduledDate;
-    const startTime = timeChanged ? parsed.startTime : row.startTime;
-    const durationMinutes = durationChanged
-      ? nextAnchorDuration
-      : row.durationMinutes;
-    return {
-      id: row.id,
-      scheduledDate,
-      weekday: getWeekdayIndexMondayFirst(scheduledDate),
-      startTime,
-      endTime: computeEndTime(startTime, durationMinutes),
-      durationMinutes,
-    };
+  const planned = buildSeriesPlannedSlots(anchor, targetRows, {
+    scheduledDate: parsed.scheduledDate,
+    startTime: parsed.startTime,
+    durationMinutes: parsed.durationMinutes ?? anchor.durationMinutes,
   });
 
   if (!parsed.allowConflict) {
-    const conflictsBySlot = await findConflictsForSlots(planned, {
-      excludeConsultationIds: planned.map((p) => p.id),
-    });
-    const conflictingOccurrences: RecurrencePreviewOccurrence[] = [];
-    for (let i = 0; i < planned.length; i++) {
-      const slotConflicts = conflictsBySlot[i] ?? [];
-      if (slotConflicts.length > 0) {
-        conflictingOccurrences.push({
-          scheduledDate: planned[i].scheduledDate,
-          weekday: planned[i].weekday,
-          startTime: planned[i].startTime,
-          endTime: planned[i].endTime,
-          durationMinutes: planned[i].durationMinutes,
-          conflicts: slotConflicts,
-        });
-      }
-    }
-    if (conflictingOccurrences.length > 0) {
-      throw new RecurrenceConflictError(conflictingOccurrences);
-    }
+    await assertNoSeriesConflicts(
+      planned,
+      planned.map((p) => p.id),
+    );
   }
 
   const now = new Date();
@@ -906,7 +794,7 @@ export async function rescheduleConsultationSeries(
   });
 
   const affectedConsultations = updatedRows.map((row) =>
-    mapUpdatedRowToConsultation(row, patient, settings.clinicAddress),
+    mapConsultationRow({ consultation: row, patient }, settings.clinicAddress),
   );
   const updatedAnchor =
     affectedConsultations.find((c) => c.id === anchor.id) ?? anchor;
