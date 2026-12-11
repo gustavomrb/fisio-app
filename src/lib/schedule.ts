@@ -146,6 +146,24 @@ export function getWeekdayIndexMondayFirst(isoDate: string): number {
   return (utcDay + 6) % 7;
 }
 
+export function findNextMatchingWeekdayDate(
+  fromIsoDate: string,
+  weekdays: ReadonlyArray<number>,
+): string {
+  if (!isValidIsoDate(fromIsoDate) || weekdays.length === 0) {
+    return fromIsoDate;
+  }
+  const allowed = new Set(weekdays);
+  const startDay = isoDateToDayNumber(fromIsoDate);
+  for (let offset = 0; offset < 7; offset++) {
+    const candidate = dayNumberToIsoDate(startDay + offset);
+    if (allowed.has(getWeekdayIndexMondayFirst(candidate))) {
+      return candidate;
+    }
+  }
+  return fromIsoDate;
+}
+
 export function getWeekDates(isoDate: string): string[] {
   const mondayOffset = -getWeekdayIndexMondayFirst(isoDate);
   const monday = addDays(isoDate, mondayOffset);

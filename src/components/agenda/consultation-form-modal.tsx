@@ -20,6 +20,7 @@ import type {
 } from "@/lib/clinic-identity";
 import {
   addDays,
+  findNextMatchingWeekdayDate,
   formatIsoDatePtBr,
   getWeekdayIndexMondayFirst,
 } from "@/lib/schedule";
@@ -170,6 +171,11 @@ function ConsultationFormModalInner({
   );
 
   // Recurrence state (only used when isCreate && createKind === "recurrence")
+  const [recurrenceBaseDate, setRecurrenceBaseDate] = React.useState(() =>
+    modalState.mode === "create"
+      ? modalState.initialDate
+      : modalState.consultation.scheduledDate,
+  );
   const [recurrenceEndType, setRecurrenceEndType] =
     React.useState<RecurrenceEndType>("count");
   const [occurrenceCount, setOccurrenceCount] = React.useState("8");
@@ -241,23 +247,36 @@ function ConsultationFormModalInner({
     invalidateRecurrencePreview();
   }
 
+  function syncRecurrenceStartDate(
+    baseDate: string,
+    rules: ReadonlyArray<WeekdayRuleDraft>,
+  ) {
+    const nextStart = findNextMatchingWeekdayDate(
+      baseDate,
+      rules.map((r) => r.weekday),
+    );
+    setScheduledDate(nextStart);
+    setRecurrenceEndDate((prevEnd) =>
+      prevEnd < nextStart ? addDays(nextStart, 28) : prevEnd,
+    );
+  }
+
   function handleToggleWeekday(weekday: number) {
-    setWeekdayRules((prev) => {
-      const exists = prev.some((r) => r.weekday === weekday);
-      if (exists) {
-        return prev.filter((r) => r.weekday !== weekday);
-      }
-      const fallbackStart = prev[0]?.startTime ?? startTime;
-      const fallbackDuration = prev[0]?.durationMinutes ?? durationMinutes;
-      return [
-        ...prev,
-        {
-          weekday,
-          startTime: fallbackStart,
-          durationMinutes: fallbackDuration,
-        },
-      ].sort((a, b) => a.weekday - b.weekday);
-    });
+    const exists = weekdayRules.some((r) => r.weekday === weekday);
+    const nextRules = exists
+      ? weekdayRules.filter((r) => r.weekday !== weekday)
+      : [
+          ...weekdayRules,
+          {
+            weekday,
+            startTime: weekdayRules[0]?.startTime ?? startTime,
+            durationMinutes:
+              weekdayRules[0]?.durationMinutes ?? durationMinutes,
+          },
+        ].sort((a, b) => a.weekday - b.weekday);
+
+    setWeekdayRules(nextRules);
+    syncRecurrenceStartDate(recurrenceBaseDate, nextRules);
     invalidateRecurrencePreview();
   }
 
@@ -557,6 +576,8 @@ function ConsultationFormModalInner({
                 aria-pressed={createKind === "recurrence"}
                 onClick={() => {
                   setCreateKind("recurrence");
+                  setRecurrenceBaseDate(scheduledDate);
+                  syncRecurrenceStartDate(scheduledDate, weekdayRules);
                   invalidateRecurrencePreview();
                 }}
                 className={cn(
@@ -755,7 +776,8 @@ function ConsultationFormModalInner({
             <RecurrenceScheduleFields
               startDate={scheduledDate}
               onStartDateChange={(nextDate) => {
-                setScheduledDate(nextDate);
+                setRecurrenceBaseDate(nextDate);
+                syncRecurrenceStartDate(nextDate, weekdayRules);
                 invalidateRecurrencePreview();
               }}
               endType={recurrenceEndType}
